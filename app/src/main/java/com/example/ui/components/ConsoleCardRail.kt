@@ -86,6 +86,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +97,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.InstalledApp
+import com.example.model.LaunchBoundsHolder
+import com.example.model.LaunchSourceBounds
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
 import kotlinx.coroutines.Job
@@ -102,6 +107,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private val Ps5EaseOut = CubicBezierEasing(0.16f, 0.88f, 0.22f, 1.0f)
@@ -119,7 +125,7 @@ fun ConsoleCardRail(
     loadIcon: suspend (String) -> ImageBitmap?,
     onFocusApp: (InstalledApp) -> Unit,
     onFocusActionTile: (ShelfActionTile) -> Unit,
-    onLaunchApp: (InstalledApp) -> Unit,
+    onLaunchApp: (InstalledApp, LaunchSourceBounds?) -> Unit,
     onLongPressApp: (InstalledApp) -> Unit,
     onOpenAddToHome: () -> Unit,
     onOpenLibrary: () -> Unit,
@@ -372,8 +378,8 @@ fun ConsoleCardRail(
                         borderAngleState = borderAngleState,
                         getCachedIcon = getCachedIcon,
                         loadIcon = loadIcon,
-                        onClick = {
-                            if (isFocused) onLaunchApp(app) else onFocusApp(app)
+                        onClick = { bounds ->
+                            if (isFocused) onLaunchApp(app, bounds) else onFocusApp(app)
                         },
                         onLongClick = { onLongPressApp(app) }
                     )
@@ -452,9 +458,11 @@ private fun ConsoleAppTile(
     borderAngleState: State<Float>,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (String) -> ImageBitmap?,
-    onClick: () -> Unit,
+    onClick: (LaunchSourceBounds?) -> Unit,
     onLongClick: () -> Unit
 ) {
+    val rootView = LocalView.current
+    val boundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
     // Smooth resize, ring fade in/out, and card content fade in/out on lock
     val animatedSize by animateDpAsState(
         targetValue = if (isFocused) focusedTileSize else unfocusedTileSize,
@@ -513,6 +521,16 @@ private fun ConsoleAppTile(
         modifier = Modifier
             .size(animatedSize)
             .minimumInteractiveComponentSize()
+            .onGloballyPositioned { coords ->
+                val rect = coords.boundsInRoot()
+                boundsHolder.bounds = LaunchSourceBounds(
+                    sourceView = rootView,
+                    startX = rect.left.roundToInt(),
+                    startY = rect.top.roundToInt(),
+                    width = rect.width.roundToInt().coerceAtLeast(1),
+                    height = rect.height.roundToInt().coerceAtLeast(1)
+                )
+            }
             .clip(RoundedCornerShape(outerRadius))
             .drawWithContent {
                 drawContent()
@@ -570,7 +588,7 @@ private fun ConsoleAppTile(
             }
             .focusProperties { canFocus = false }
             .combinedClickable(
-                onClick = onClick,
+                onClick = { onClick(boundsHolder.bounds) },
                 onLongClick = onLongClick
             )
             .testTag("shelf_card_${app.packageName}"),

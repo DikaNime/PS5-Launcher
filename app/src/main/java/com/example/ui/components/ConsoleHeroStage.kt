@@ -52,6 +52,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppCategory
 import com.example.model.InstalledApp
+import com.example.model.LaunchBoundsHolder
+import com.example.model.LaunchSourceBounds
 import com.example.model.SystemTelemetry
 import com.example.ui.theme.ConsoleElectricBlue
 import com.example.ui.theme.ConsoleIceCyan
@@ -68,6 +73,7 @@ import com.example.ui.theme.ConsoleSoftGold
 import com.example.ui.theme.ConsoleSurfaceElevated
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
+import kotlin.math.roundToInt
 
 @Composable
 fun ConsoleHeroStage(
@@ -79,7 +85,7 @@ fun ConsoleHeroStage(
     heroFocusRequester: FocusRequester,
     getCachedIcon: (String) -> ImageBitmap? = { null },
     loadIcon: suspend (String) -> ImageBitmap?,
-    onLaunchApp: (InstalledApp) -> Unit,
+    onLaunchApp: (InstalledApp, LaunchSourceBounds?) -> Unit,
     onOpenOptions: (InstalledApp) -> Unit,
     onSetDefaultLauncher: () -> Unit,
     onOpenAddToHome: () -> Unit,
@@ -128,7 +134,7 @@ fun ConsoleHeroStage(
                             telemetry = telemetry,
                             getCachedIcon = getCachedIcon,
                             loadIcon = loadIcon,
-                            onLaunchApp = { onLaunchApp(app) },
+                            onLaunchApp = { bounds -> onLaunchApp(app, bounds) },
                             onOpenOptions = { onOpenOptions(app) },
                             onSetDefaultLauncher = onSetDefaultLauncher,
                             modifier = Modifier.weight(1.15f)
@@ -143,7 +149,7 @@ fun ConsoleHeroStage(
                             isCompactHeight = isCompactHeight,
                             getCachedIcon = getCachedIcon,
                             loadIcon = loadIcon,
-                            onLaunchApp = { onLaunchApp(app) }
+                            onLaunchApp = { bounds -> onLaunchApp(app, bounds) }
                         )
                     }
                 } else {
@@ -159,7 +165,7 @@ fun ConsoleHeroStage(
                             telemetry = telemetry,
                             getCachedIcon = getCachedIcon,
                             loadIcon = loadIcon,
-                            onLaunchApp = { onLaunchApp(app) },
+                            onLaunchApp = { bounds -> onLaunchApp(app, bounds) },
                             onOpenOptions = { onOpenOptions(app) },
                             onSetDefaultLauncher = onSetDefaultLauncher
                         )
@@ -179,7 +185,7 @@ private fun HeroPrimaryPanel(
     telemetry: SystemTelemetry,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (String) -> ImageBitmap?,
-    onLaunchApp: () -> Unit,
+    onLaunchApp: (LaunchSourceBounds?) -> Unit,
     onOpenOptions: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
     modifier: Modifier = Modifier
@@ -280,10 +286,22 @@ private fun HeroPrimaryPanel(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val (playFocusSource, playFocused) = rememberConsoleFocusInteraction()
+            val rootView = LocalView.current
+            val playBoundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
             Box(
                 modifier = Modifier
                     .widthIn(min = if (isCompactHeight) 136.dp else 156.dp)
                     .height(if (isCompactHeight) 38.dp else 42.dp)
+                    .onGloballyPositioned { coords ->
+                        val rect = coords.boundsInRoot()
+                        playBoundsHolder.bounds = LaunchSourceBounds(
+                            sourceView = rootView,
+                            startX = rect.left.roundToInt(),
+                            startY = rect.top.roundToInt(),
+                            width = rect.width.roundToInt().coerceAtLeast(1),
+                            height = rect.height.roundToInt().coerceAtLeast(1)
+                        )
+                    }
                     .clip(RoundedCornerShape(50))
                     .background(
                         if (playFocused) Color.White
@@ -293,7 +311,7 @@ private fun HeroPrimaryPanel(
                     .clickable(
                         interactionSource = playFocusSource,
                         indication = LocalIndication.current,
-                        onClick = onLaunchApp
+                        onClick = { onLaunchApp(playBoundsHolder.bounds) }
                     )
                     .padding(horizontal = 24.dp)
                     .testTag("hero_launch_button"),
@@ -353,19 +371,31 @@ private fun HeroShowcaseTile(
     isCompactHeight: Boolean,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (String) -> ImageBitmap?,
-    onLaunchApp: () -> Unit
+    onLaunchApp: (LaunchSourceBounds?) -> Unit
 ) {
     val cardWidth = if (isCompactHeight) 186.dp else 216.dp
     val artworkHeight = if (isCompactHeight) 82.dp else 102.dp
     val iconSize = if (isCompactHeight) 54.dp else 64.dp
+    val rootView = LocalView.current
+    val tileBoundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
 
     Column(
         modifier = Modifier
             .widthIn(max = cardWidth)
+            .onGloballyPositioned { coords ->
+                val rect = coords.boundsInRoot()
+                tileBoundsHolder.bounds = LaunchSourceBounds(
+                    sourceView = rootView,
+                    startX = rect.left.roundToInt(),
+                    startY = rect.top.roundToInt(),
+                    width = rect.width.roundToInt().coerceAtLeast(1),
+                    height = rect.height.roundToInt().coerceAtLeast(1)
+                )
+            }
             .clip(RoundedCornerShape(12.dp))
             .background(Color(0xAD0D0E11))
             .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-            .clickable(onClick = onLaunchApp)
+            .clickable(onClick = { onLaunchApp(tileBoundsHolder.bounds) })
     ) {
         Box(
             modifier = Modifier

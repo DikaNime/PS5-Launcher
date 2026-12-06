@@ -34,6 +34,7 @@ import java.io.File
 import java.io.FileOutputStream
 import com.example.model.AppCategory
 import com.example.model.InstalledApp
+import com.example.model.LaunchSourceBounds
 import com.example.model.SystemTelemetry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -281,7 +282,11 @@ class AppCatalogRepository(
 
     fun getCachedAccent(packageName: String): Long = accentCache[packageName] ?: 0xFF9EA4B0L
 
-    fun launchApp(app: InstalledApp, callerActivity: Activity? = null): Boolean {
+    fun launchApp(
+        app: InstalledApp,
+        callerActivity: Activity? = null,
+        launchSource: LaunchSourceBounds? = null
+    ): Boolean {
         val launcherContext: Context = callerActivity?.takeIf { !it.isFinishing && !it.isDestroyed } ?: context
         val componentIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -291,18 +296,43 @@ class AppCatalogRepository(
         val fallbackIntent = packageManager.getLaunchIntentForPackage(app.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         }
-        val transitionOptions = ActivityOptions.makeCustomAnimation(
-            launcherContext,
-            com.example.R.anim.app_launch_enter,
-            com.example.R.anim.app_launch_exit
-        ).toBundle()
+        val resolvedSource = launchSource?.takeIf { it.width > 0 && it.height > 0 }
+            ?: callerActivity?.window?.decorView?.takeIf { it.width > 0 && it.height > 0 }?.let { decor ->
+                LaunchSourceBounds(
+                    sourceView = decor,
+                    startX = decor.width / 2,
+                    startY = decor.height / 2,
+                    width = 1,
+                    height = 1
+                )
+            }
+        val optionsBundle = resolvedSource?.let { source ->
+            val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                ActivityOptions.makeClipRevealAnimation(
+                    source.sourceView,
+                    source.startX,
+                    source.startY,
+                    source.width,
+                    source.height
+                )
+            } else {
+                ActivityOptions.makeScaleUpAnimation(
+                    source.sourceView,
+                    source.startX,
+                    source.startY,
+                    source.width,
+                    source.height
+                )
+            }
+            options.toBundle()
+        }
         return runCatching {
-            launcherContext.startActivity(componentIntent, transitionOptions)
+            launcherContext.startActivity(componentIntent, optionsBundle)
             true
         }.getOrElse {
             if (fallbackIntent != null) {
                 runCatching {
-                    launcherContext.startActivity(fallbackIntent, transitionOptions)
+                    launcherContext.startActivity(fallbackIntent, optionsBundle)
                     true
                 }.getOrDefault(false)
             } else {

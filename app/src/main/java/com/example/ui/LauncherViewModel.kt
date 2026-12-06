@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import androidx.compose.ui.graphics.ImageBitmap
-import java.lang.ref.WeakReference
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.ConsoleSoundEngine
@@ -15,6 +14,7 @@ import com.example.model.AppCategory
 import com.example.model.BackdropStyle
 import com.example.model.ConsoleMenu
 import com.example.model.InstalledApp
+import com.example.model.LaunchSourceBounds
 import com.example.model.LauncherOverlay
 import com.example.model.LauncherSettings
 import com.example.model.LauncherUiState
@@ -22,7 +22,6 @@ import com.example.model.LibraryFilter
 import com.example.model.OrientationMode
 import com.example.model.SystemTelemetry
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -52,10 +51,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val _libraryFilter = MutableStateFlow(LibraryFilter.ALL)
     val libraryFilter: StateFlow<LibraryFilter> = _libraryFilter.asStateFlow()
-
-    private val _launchingApp = MutableStateFlow<InstalledApp?>(null)
-    val launchingApp: StateFlow<InstalledApp?> = _launchingApp.asStateFlow()
-    private var launchStartedAtMs: Long = 0L
 
     private data class BaseCatalogSnapshot(
         val hasCompletedSetup: Boolean,
@@ -311,31 +306,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _focusedPackage.value = null
     }
 
-    fun launchApp(app: InstalledApp, callerActivity: Activity? = null) {
-        if (_launchingApp.value != null) return
+    fun launchApp(
+        app: InstalledApp,
+        callerActivity: Activity? = null,
+        launchSource: LaunchSourceBounds? = null
+    ) {
         soundEngine.playLaunch()
         _focusedPackage.value = app.packageName
         _activeOverlay.value = LauncherOverlay.None
         _librarySearchQuery.value = ""
-        launchStartedAtMs = System.currentTimeMillis()
-        _launchingApp.value = app
-        val activityRef = callerActivity?.let(::WeakReference)
-
-        viewModelScope.launch {
-            delay(145L)
-            if (repository.launchApp(app, activityRef?.get())) {
+        if (repository.launchApp(app, callerActivity, launchSource)) {
+            viewModelScope.launch {
                 prefsStore.recordLaunch(app.packageName)
             }
-            delay(240L)
-            _launchingApp.value = null
         }
     }
 
     fun onHostResumed() {
         repository.refreshTelemetry()
-        if (_launchingApp.value != null && System.currentTimeMillis() - launchStartedAtMs > 160L) {
-            _launchingApp.value = null
-        }
     }
 
     fun openOverlay(overlay: LauncherOverlay) {

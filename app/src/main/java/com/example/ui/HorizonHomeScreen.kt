@@ -8,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -122,7 +121,6 @@ fun HorizonHomeScreen(
     val activeOverlay by viewModel.activeOverlay.collectAsStateWithLifecycle()
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
     val libraryFilter by viewModel.libraryFilter.collectAsStateWithLifecycle()
-    val launchingApp by viewModel.launchingApp.collectAsStateWithLifecycle()
 
     var showAddMenuDialog by remember { mutableStateOf(false) }
     var editingMenu by remember { mutableStateOf<ConsoleMenu?>(null) }
@@ -155,40 +153,16 @@ fun HorizonHomeScreen(
         }
     }
 
-    var hadLaunchedExternalApp by remember { mutableStateOf(false) }
-    val resumeZoomScale = remember { Animatable(1.0f) }
-    val resumeFadeAlpha = remember { Animatable(1.0f) }
-
-    // Clear launch splash cleanly & play smooth zoom-in when returning to Home
+    // Sync launcher state cleanly whenever user returns to Home
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.onHostResumed()
-                if (hadLaunchedExternalApp) {
-                    hadLaunchedExternalApp = false
-                    coroutineScope.launch {
-                        resumeZoomScale.snapTo(1.10f)
-                        resumeFadeAlpha.snapTo(0.25f)
-                        launch {
-                            resumeZoomScale.animateTo(1.0f, tween(280, easing = FastOutSlowInEasing))
-                        }
-                        launch {
-                            resumeFadeAlpha.animateTo(1.0f, tween(260, easing = FastOutSlowInEasing))
-                        }
-                    }
-                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    LaunchedEffect(launchingApp?.packageName) {
-        if (launchingApp != null) {
-            hadLaunchedExternalApp = true
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
 
@@ -254,7 +228,6 @@ fun HorizonHomeScreen(
             .fillMaxSize()
             .background(ConsoleObsidian)
             .onPreviewKeyEvent { keyEvent ->
-                if (launchingApp != null) return@onPreviewKeyEvent true
                 if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
 
                 val currentReady = uiState as? LauncherUiState.Ready ?: return@onPreviewKeyEvent false
@@ -499,19 +472,6 @@ fun HorizonHomeScreen(
                         }
                     }
 
-                    // PS5-style zoom-out & fade-out on launch + zoom-in on return
-                    val isLaunching = launchingApp != null
-                    val launchScale by animateFloatAsState(
-                        targetValue = if (isLaunching) 1.13f else 1.0f,
-                        animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
-                        label = "launchLayoutScale"
-                    )
-                    val launchAlpha by animateFloatAsState(
-                        targetValue = if (isLaunching) 0.06f else 1.0f,
-                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                        label = "launchLayoutAlpha"
-                    )
-
                     val shelfListState = rememberLazyListState()
                     val shelfFlingBehavior = rememberSnapFlingBehavior(
                         lazyListState = shelfListState,
@@ -525,10 +485,7 @@ fun HorizonHomeScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                val combinedScale = launchScale * resumeZoomScale.value
-                                alpha = homeAlpha.value * launchAlpha * resumeFadeAlpha.value
-                                scaleX = combinedScale
-                                scaleY = combinedScale
+                                alpha = homeAlpha.value
                             }
                             .scrollable(
                                 state = shelfListState,
@@ -653,7 +610,9 @@ fun HorizonHomeScreen(
                                                 viewModel.playNavSound()
                                             }
                                         },
-                                        onLaunchApp = { viewModel.launchApp(it, context as? Activity) },
+                                        onLaunchApp = { app, bounds ->
+                                            viewModel.launchApp(app, context as? Activity, bounds)
+                                        },
                                         onLongPressApp = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
                                         onOpenAddToHome = { viewModel.openOverlay(LauncherOverlay.AddToMenu) },
                                         onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library) },
@@ -681,7 +640,9 @@ fun HorizonHomeScreen(
                                     heroFocusRequester = heroFocusRequester,
                                     getCachedIcon = viewModel::getCachedIcon,
                                     loadIcon = viewModel::loadIcon,
-                                    onLaunchApp = { viewModel.launchApp(it, context as? Activity) },
+                                    onLaunchApp = { app, bounds ->
+                                        viewModel.launchApp(app, context as? Activity, bounds)
+                                    },
                                     onOpenOptions = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
                                     onSetDefaultLauncher = launchDefaultChooser,
                                     onOpenAddToHome = { viewModel.openOverlay(LauncherOverlay.AddToMenu) },
@@ -799,7 +760,9 @@ fun HorizonHomeScreen(
                             loadIcon = viewModel::loadIcon,
                             onSelectFilter = viewModel::selectLibraryFilter,
                             onSearchQueryChange = viewModel::updateLibrarySearchQuery,
-                            onLaunchApp = { viewModel.launchApp(it, context as? Activity) },
+                            onLaunchApp = { app, bounds ->
+                                viewModel.launchApp(app, context as? Activity, bounds)
+                            },
                             onLongPressApp = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
                             onUnhideApp = { viewModel.setAppHidden(it, hidden = false) },
                             onClose = viewModel::closeOverlay
@@ -850,7 +813,9 @@ fun HorizonHomeScreen(
                                 activeMenuTitle = state.activeMenu.title,
                                 getCachedIcon = viewModel::getCachedIcon,
                                 loadIcon = viewModel::loadIcon,
-                                onLaunchApp = { viewModel.launchApp(liveApp, context as? Activity) },
+                                onLaunchApp = { bounds ->
+                                    viewModel.launchApp(liveApp, context as? Activity, bounds)
+                                },
                                 onToggleInMenu = { viewModel.toggleAppInActiveMenu(liveApp) },
                                 onTogglePin = { viewModel.togglePin(liveApp) },
                                 onSetCategory = { cat -> viewModel.setAppCategory(liveApp, cat) },
@@ -864,17 +829,5 @@ fun HorizonHomeScreen(
             }
         }
 
-        // Smooth obsidian fade-in / fade-out veil during app transition
-        AnimatedVisibility(
-            visible = launchingApp != null,
-            enter = fadeIn(animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing)),
-            exit = fadeOut(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(ConsoleObsidian.copy(alpha = 0.92f))
-            )
-        }
     }
 }

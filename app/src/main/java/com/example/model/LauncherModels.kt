@@ -1,6 +1,19 @@
 package com.example.model
 
+import android.view.View
 import androidx.compose.runtime.Immutable
+
+data class LaunchSourceBounds(
+    val sourceView: View,
+    val startX: Int,
+    val startY: Int,
+    val width: Int,
+    val height: Int
+)
+
+class LaunchBoundsHolder {
+    var bounds: LaunchSourceBounds? = null
+}
 
 enum class AppCategory {
     GAME,

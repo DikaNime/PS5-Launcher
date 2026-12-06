@@ -44,8 +44,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.app_launch_enter, R.anim.app_launch_exit)
-            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.app_launch_enter, R.anim.app_launch_exit)
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.launcher_enter, R.anim.launcher_exit)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.launcher_enter, R.anim.launcher_exit)
         }
         applySystemBarVisibility(isFullscreenMode)
         setContent {

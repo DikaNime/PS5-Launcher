@@ -61,6 +61,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,11 +72,14 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppCategory
 import com.example.model.InstalledApp
+import com.example.model.LaunchBoundsHolder
+import com.example.model.LaunchSourceBounds
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.rememberConsoleFocusInteraction
 import com.example.ui.theme.ConsoleObsidian
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
+import kotlin.math.roundToInt
 
 /**
  * Simple, modern PS5 monochrome translucent long-press menu with seamless expand-to-fullscreen toggle.
@@ -84,7 +90,7 @@ fun AppOptionsSheet(
     activeMenuTitle: String,
     getCachedIcon: (String) -> ImageBitmap? = { null },
     loadIcon: suspend (String) -> ImageBitmap? = { null },
-    onLaunchApp: () -> Unit,
+    onLaunchApp: (LaunchSourceBounds?) -> Unit,
     onToggleInMenu: () -> Unit,
     onTogglePin: () -> Unit,
     onSetCategory: (AppCategory) -> Unit,
@@ -253,14 +259,26 @@ fun AppOptionsSheet(
                 }
 
                 // Primary launch pill
+                val rootView = LocalView.current
+                val launchBoundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
+                        .onGloballyPositioned { coords ->
+                            val rect = coords.boundsInRoot()
+                            launchBoundsHolder.bounds = LaunchSourceBounds(
+                                sourceView = rootView,
+                                startX = rect.left.roundToInt(),
+                                startY = rect.top.roundToInt(),
+                                width = rect.width.roundToInt().coerceAtLeast(1),
+                                height = rect.height.roundToInt().coerceAtLeast(1)
+                            )
+                        }
                         .clip(RoundedCornerShape(50))
                         .background(Color.White)
                         .clickable {
-                            onLaunchApp()
+                            onLaunchApp(launchBoundsHolder.bounds)
                             onDismiss()
                         }
                         .padding(horizontal = 18.dp, vertical = 12.dp)

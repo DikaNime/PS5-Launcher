@@ -70,6 +70,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +82,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppCategory
 import com.example.model.InstalledApp
+import com.example.model.LaunchBoundsHolder
+import com.example.model.LaunchSourceBounds
 import com.example.model.LibraryFilter
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.rememberConsoleFocusInteraction
@@ -89,6 +94,7 @@ import com.example.ui.theme.ConsoleObsidian
 import com.example.ui.theme.ConsoleSurfaceElevated
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
+import kotlin.math.roundToInt
 
 @Composable
 fun ConsoleLibraryOverlay(
@@ -99,7 +105,7 @@ fun ConsoleLibraryOverlay(
     loadIcon: suspend (String) -> ImageBitmap?,
     onSelectFilter: (LibraryFilter) -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onLaunchApp: (InstalledApp) -> Unit,
+    onLaunchApp: (InstalledApp, LaunchSourceBounds?) -> Unit,
     onLongPressApp: (InstalledApp) -> Unit,
     onUnhideApp: (InstalledApp) -> Unit,
     onClose: () -> Unit
@@ -415,8 +421,8 @@ fun ConsoleLibraryOverlay(
                             app = app,
                             getCachedIcon = getCachedIcon,
                             loadIcon = loadIcon,
-                            onClick = {
-                                if (app.isHidden) onUnhideApp(app) else onLaunchApp(app)
+                            onClick = { bounds ->
+                                if (app.isHidden) onUnhideApp(app) else onLaunchApp(app, bounds)
                             },
                             onLongClick = { onLongPressApp(app) },
                             modifier = Modifier.animateItem()
@@ -497,16 +503,28 @@ private fun LibraryAppGridItem(
     app: InstalledApp,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (String) -> ImageBitmap?,
-    onClick: () -> Unit,
+    onClick: (LaunchSourceBounds?) -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val (focusSource, isFocused) = rememberConsoleFocusInteraction()
+    val rootView = LocalView.current
+    val boundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .minimumInteractiveComponentSize()
+            .onGloballyPositioned { coords ->
+                val rect = coords.boundsInRoot()
+                boundsHolder.bounds = LaunchSourceBounds(
+                    sourceView = rootView,
+                    startX = rect.left.roundToInt(),
+                    startY = rect.top.roundToInt(),
+                    width = rect.width.roundToInt().coerceAtLeast(1),
+                    height = rect.height.roundToInt().coerceAtLeast(1)
+                )
+            }
             .clip(RoundedCornerShape(16.dp))
             .background(
                 Brush.verticalGradient(
@@ -531,7 +549,7 @@ private fun LibraryAppGridItem(
             .combinedClickable(
                 interactionSource = focusSource,
                 indication = LocalIndication.current,
-                onClick = onClick,
+                onClick = { onClick(boundsHolder.bounds) },
                 onLongClick = onLongClick
             )
             .padding(horizontal = 6.dp, vertical = 9.dp)
