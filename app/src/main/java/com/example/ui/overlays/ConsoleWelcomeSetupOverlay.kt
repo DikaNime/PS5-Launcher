@@ -6,8 +6,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -92,21 +90,14 @@ fun ConsoleWelcomeSetupOverlay(
     val skipFocusRequester = remember { FocusRequester() }
 
     val titleAlpha = remember { Animatable(0f) }
-    val titleOffsetY = remember { Animatable(20f) }
     val buttonAlpha = remember { Animatable(0f) }
 
     val showcaseApps = remember(sampleApps) { sampleApps.take(6) }
 
     LaunchedEffect(step, isDefaultLauncher) {
         if (step == 0) {
-            launch {
-                titleAlpha.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
-            }
-            launch {
-                titleOffsetY.animateTo(0f, tween(340, easing = FastOutSlowInEasing))
-            }
-            delay(180L)
-            buttonAlpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+            titleAlpha.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+            buttonAlpha.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
             runCatching { nextFocusRequester.requestFocus() }
         } else if (isDefaultLauncher) {
             onCompleteSetup()
@@ -178,13 +169,8 @@ fun ConsoleWelcomeSetupOverlay(
         AnimatedContent(
             targetState = step,
             transitionSpec = {
-                if (targetState > initialState) {
-                    (fadeIn(tween(240)) + slideInHorizontally { it / 12 }) togetherWith
-                        (fadeOut(tween(180)) + slideOutHorizontally { -it / 12 })
-                } else {
-                    (fadeIn(tween(240)) + slideInHorizontally { -it / 12 }) togetherWith
-                        (fadeOut(tween(180)) + slideOutHorizontally { it / 12 })
-                }
+                fadeIn(tween(140, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(110, easing = FastOutSlowInEasing))
             },
             label = "welcomeSetupSteps"
         ) { currentStep ->
@@ -194,7 +180,6 @@ fun ConsoleWelcomeSetupOverlay(
                         .widthIn(max = 580.dp)
                         .graphicsLayer {
                             alpha = titleAlpha.value
-                            translationY = titleOffsetY.value
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center

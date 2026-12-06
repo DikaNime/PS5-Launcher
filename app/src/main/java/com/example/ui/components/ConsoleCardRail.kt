@@ -265,6 +265,7 @@ fun ConsoleCardRail(
 
     // Single race-free coordinator for menu switching and target locking
     var lastMenuId by remember { mutableStateOf(activeMenuId) }
+    val menuFadeAlpha = remember { Animatable(1f) }
     LaunchedEffect(activeMenuId, targetScrollIndex, apps.size) {
         val menuChanged = lastMenuId != activeMenuId
         lastMenuId = activeMenuId
@@ -275,6 +276,7 @@ fun ConsoleCardRail(
             touchLockedTargetIndex = -1
             isProgrammaticGlide = true
             try {
+                menuFadeAlpha.snapTo(0.25f)
                 val safeTarget = targetScrollIndex.coerceAtLeast(0)
                 listState.scrollToItem(index = safeTarget, scrollOffset = 0)
                 withFrameNanos { }
@@ -282,7 +284,11 @@ fun ConsoleCardRail(
                 if (alignedItem != null && abs(alignedItem.offset) > 1) {
                     listState.scrollToItem(index = safeTarget, scrollOffset = 0)
                 }
+                menuFadeAlpha.animateTo(1f, tween(durationMillis = 140, easing = FastOutSlowInEasing))
             } finally {
+                if (menuFadeAlpha.value < 1f) {
+                    menuFadeAlpha.snapTo(1f)
+                }
                 isProgrammaticGlide = false
             }
             return@LaunchedEffect
@@ -347,7 +353,11 @@ fun ConsoleCardRail(
         // Track the last tile's live width so Library can always glide/snap cleanly to offset 0
         val endLockPadding = (maxWidth - libraryTileSize - startLockPadding).coerceAtLeast(24.dp)
 
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = menuFadeAlpha.value }
+        ) {
             LazyRow(
                 state = listState,
                 flingBehavior = snapFlingBehavior,
@@ -428,8 +438,8 @@ fun ConsoleCardRail(
                 AnimatedContent(
                     targetState = selectedLabel,
                     transitionSpec = {
-                        fadeIn(tween(280, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(180, easing = FastOutSlowInEasing))
+                        fadeIn(tween(140, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(110, easing = FastOutSlowInEasing))
                     },
                     label = "shelfSelectedLabel"
                 ) { label ->

@@ -114,8 +114,8 @@ fun ConsoleHeroStage(
             AnimatedContent(
                 targetState = focusedApp,
                 transitionSpec = {
-                    fadeIn(tween(durationMillis = 280, easing = FastOutSlowInEasing)) togetherWith
-                        fadeOut(tween(durationMillis = 180, easing = FastOutSlowInEasing))
+                    fadeIn(tween(durationMillis = 140, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(durationMillis = 110, easing = FastOutSlowInEasing))
                 },
                 label = "heroContentTransition"
             ) { app ->

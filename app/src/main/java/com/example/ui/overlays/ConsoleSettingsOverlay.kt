@@ -7,10 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -300,7 +300,8 @@ fun ConsoleSettingsOverlay(
                     AnimatedContent(
                         targetState = selectedCategory,
                         transitionSpec = {
-                            (fadeIn(tween(180)) + slideInVertically(tween(200)) { 18 }) togetherWith fadeOut(tween(120))
+                            fadeIn(tween(140, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(110, easing = FastOutSlowInEasing))
                         },
                         modifier = Modifier
                             .weight(1f)

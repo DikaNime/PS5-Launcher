@@ -6,15 +6,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
@@ -26,7 +23,7 @@ import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -128,6 +125,7 @@ fun HorizonHomeScreen(
     var focusedActionTile by remember { mutableStateOf<ShelfActionTile?>(null) }
     var homeFocusZone by remember { mutableStateOf(HomeFocusZone.SHELF) }
     var shouldPlayHomeReveal by remember { mutableStateOf(false) }
+    var suppressOverlayExit by remember { mutableStateOf(false) }
 
     val settingsFocusRequester = remember { FocusRequester() }
     val heroFocusRequester = remember { FocusRequester() }
@@ -189,6 +187,9 @@ fun HorizonHomeScreen(
     // Reset focus cleanly to the PS5 Shelf when overlays or dialogs close
     val readyState = uiState as? LauncherUiState.Ready
     LaunchedEffect(activeOverlay, showAddMenuDialog, editingMenu) {
+        if (activeOverlay !is LauncherOverlay.None) {
+            suppressOverlayExit = false
+        }
         if (activeOverlay is LauncherOverlay.None && !showAddMenuDialog && editingMenu == null) {
             homeFocusZone = HomeFocusZone.SHELF
             focusManager.clearFocus(force = true)
@@ -459,20 +460,16 @@ fun HorizonHomeScreen(
                         }
                     )
                 } else {
-                    // PS5 Home reveal animation when entering from first-install Setup
+                    // Crisp 140ms opacity-only reveal when entering from first-install Setup
                     val homeAlpha = remember(shouldPlayHomeReveal) { Animatable(if (shouldPlayHomeReveal) 0f else 1f) }
-                    val railSlideX = remember(shouldPlayHomeReveal) { Animatable(if (shouldPlayHomeReveal) 64f else 0f) }
-                    val heroSlideY = remember(shouldPlayHomeReveal) { Animatable(if (shouldPlayHomeReveal) 28f else 0f) }
 
                     LaunchedEffect(shouldPlayHomeReveal) {
                         if (shouldPlayHomeReveal) {
-                            launch { homeAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
-                            launch { railSlideX.animateTo(0f, tween(460, easing = FastOutSlowInEasing)) }
-                            launch { heroSlideY.animateTo(0f, tween(460, easing = FastOutSlowInEasing)) }
+                            homeAlpha.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
                         }
                     }
 
-                    val shelfListState = rememberLazyListState()
+                    val shelfListState = remember(state.activeMenu.id) { LazyListState() }
                     val shelfFlingBehavior = rememberSnapFlingBehavior(
                         lazyListState = shelfListState,
                         snapPosition = SnapPosition.Start
@@ -582,53 +579,43 @@ fun HorizonHomeScreen(
                                     Spacer(modifier = Modifier.height(2.dp))
                                 }
 
-                                Box(
-                                    modifier = Modifier.graphicsLayer {
-                                        translationX = railSlideX.value
-                                    }
-                                ) {
-                                    ConsoleCardRail(
-                                        activeMenuId = state.activeMenu.id,
-                                        apps = state.shelfApps,
-                                        focusedApp = state.focusedApp,
-                                        focusedActionTile = focusedActionTile,
-                                        isShelfActive = homeFocusZone == HomeFocusZone.SHELF,
-                                        showAppNames = state.settings.showAppNamesOnShelf,
-                                        isCompactHeight = isCompactHeight,
-                                        getCachedIcon = viewModel::getCachedIcon,
-                                        loadIcon = viewModel::loadIcon,
-                                        onFocusApp = {
-                                            val returningFromAction = focusedActionTile != null
-                                            homeFocusZone = HomeFocusZone.SHELF
-                                            focusedActionTile = null
-                                            viewModel.focusApp(it.packageName, forceSound = returningFromAction)
-                                        },
-                                        onFocusActionTile = { tile ->
-                                            homeFocusZone = HomeFocusZone.SHELF
-                                            if (focusedActionTile != tile) {
-                                                focusedActionTile = tile
-                                                viewModel.playNavSound()
-                                            }
-                                        },
-                                        onLaunchApp = { app, bounds ->
-                                            viewModel.launchApp(app, context as? Activity, bounds)
-                                        },
-                                        onLongPressApp = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
-                                        onOpenAddToHome = { viewModel.openOverlay(LauncherOverlay.AddToMenu) },
-                                        onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library) },
-                                        listState = shelfListState,
-                                        snapFlingBehavior = shelfFlingBehavior,
-                                        externalScrollInteractionSource = externalShelfInteractionSource
-                                    )
-                                }
+                                ConsoleCardRail(
+                                    activeMenuId = state.activeMenu.id,
+                                    apps = state.shelfApps,
+                                    focusedApp = state.focusedApp,
+                                    focusedActionTile = focusedActionTile,
+                                    isShelfActive = homeFocusZone == HomeFocusZone.SHELF,
+                                    showAppNames = state.settings.showAppNamesOnShelf,
+                                    isCompactHeight = isCompactHeight,
+                                    getCachedIcon = viewModel::getCachedIcon,
+                                    loadIcon = viewModel::loadIcon,
+                                    onFocusApp = {
+                                        val returningFromAction = focusedActionTile != null
+                                        homeFocusZone = HomeFocusZone.SHELF
+                                        focusedActionTile = null
+                                        viewModel.focusApp(it.packageName, forceSound = returningFromAction)
+                                    },
+                                    onFocusActionTile = { tile ->
+                                        homeFocusZone = HomeFocusZone.SHELF
+                                        if (focusedActionTile != tile) {
+                                            focusedActionTile = tile
+                                            viewModel.playNavSound()
+                                        }
+                                    },
+                                    onLaunchApp = { app, bounds ->
+                                        viewModel.launchApp(app, context as? Activity, bounds)
+                                    },
+                                    onLongPressApp = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
+                                    onOpenAddToHome = { viewModel.openOverlay(LauncherOverlay.AddToMenu) },
+                                    onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library) },
+                                    listState = shelfListState,
+                                    snapFlingBehavior = shelfFlingBehavior,
+                                    externalScrollInteractionSource = externalShelfInteractionSource
+                                )
                             }
 
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer {
-                                        translationY = heroSlideY.value
-                                    },
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 ConsoleHeroStage(
@@ -731,11 +718,11 @@ fun HorizonHomeScreen(
                         )
                     }
 
-                    // Animated Overlays (AddToMenu, Library + compact search toggle, Settings)
+                    // Crisp 140ms opacity-only Overlays (no slide/scale, and zero exit veil on external app launch)
                     AnimatedVisibility(
                         visible = activeOverlay is LauncherOverlay.AddToMenu,
-                        enter = fadeIn(tween(260)) + slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 12 },
-                        exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 12 }
+                        enter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(140, easing = FastOutSlowInEasing))
                     ) {
                         AddToHomeOverlay(
                             activeMenuTitle = state.activeMenu.title,
@@ -749,8 +736,8 @@ fun HorizonHomeScreen(
 
                     AnimatedVisibility(
                         visible = activeOverlay is LauncherOverlay.Library,
-                        enter = fadeIn(tween(260)) + slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 12 },
-                        exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 12 }
+                        enter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(140, easing = FastOutSlowInEasing))
                     ) {
                         ConsoleLibraryOverlay(
                             allApps = state.allApps,
@@ -761,6 +748,7 @@ fun HorizonHomeScreen(
                             onSelectFilter = viewModel::selectLibraryFilter,
                             onSearchQueryChange = viewModel::updateLibrarySearchQuery,
                             onLaunchApp = { app, bounds ->
+                                suppressOverlayExit = true
                                 viewModel.launchApp(app, context as? Activity, bounds)
                             },
                             onLongPressApp = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
@@ -771,8 +759,8 @@ fun HorizonHomeScreen(
 
                     AnimatedVisibility(
                         visible = activeOverlay is LauncherOverlay.Settings,
-                        enter = fadeIn(tween(260)) + slideInVertically(tween(280, easing = FastOutSlowInEasing)) { it / 10 },
-                        exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { it / 10 }
+                        enter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(140, easing = FastOutSlowInEasing))
                     ) {
                         ConsoleSettingsOverlay(
                             settings = state.settings,
@@ -800,10 +788,8 @@ fun HorizonHomeScreen(
                     val activeOptionsApp = optionsOverlay?.app ?: lastOptionsApp
                     AnimatedVisibility(
                         visible = optionsOverlay != null,
-                        enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                            scaleIn(initialScale = 0.95f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(tween(160, easing = FastOutSlowInEasing)) +
-                            scaleOut(targetScale = 0.96f, animationSpec = tween(160, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(140, easing = FastOutSlowInEasing))
                     ) {
                         if (activeOptionsApp != null) {
                             val liveApp = state.allApps.firstOrNull { it.packageName == activeOptionsApp.packageName }
@@ -814,6 +800,7 @@ fun HorizonHomeScreen(
                                 getCachedIcon = viewModel::getCachedIcon,
                                 loadIcon = viewModel::loadIcon,
                                 onLaunchApp = { bounds ->
+                                    suppressOverlayExit = true
                                     viewModel.launchApp(liveApp, context as? Activity, bounds)
                                 },
                                 onToggleInMenu = { viewModel.toggleAppInActiveMenu(liveApp) },
