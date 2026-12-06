@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,6 +17,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,11 +30,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,14 +61,11 @@ import androidx.compose.material.icons.rounded.StayCurrentLandscape
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Wallpaper
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -88,12 +89,12 @@ import com.example.R
 import com.example.model.BackdropStyle
 import com.example.model.LauncherSettings
 import com.example.model.OrientationMode
+import com.example.ui.components.consoleTouchSheen
 import com.example.ui.components.rememberConsoleFocusInteraction
 import com.example.ui.theme.ConsoleElectricBlue
 import com.example.ui.theme.ConsoleIceCyan
 import com.example.ui.theme.ConsoleObsidian
 import com.example.ui.theme.ConsoleSoftGold
-import com.example.ui.theme.ConsoleSurfaceElevated
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
 
@@ -153,100 +154,130 @@ fun ConsoleSettingsOverlay(
         showDonationDialog = true
     }
 
-    BoxWithConstraints(
+    // Floating Window Scrim
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xD90B0C10),
-                        Color(0xEB050507)
+            .background(Color.Black.copy(alpha = 0.56f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .displayCutoutPadding()
+            .imePadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClose
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        // Floating Frosted Window
+        BoxWithConstraints(
+            modifier = Modifier
+                .widthIn(max = 660.dp)
+                .fillMaxWidth()
+                .fillMaxHeight(0.88f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xF2151820),
+                            Color(0xF60B0C10)
+                        )
                     )
                 )
-            )
-    ) {
-        val isWideTwoPane = maxWidth >= 600.dp
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .displayCutoutPadding()
-                .padding(horizontal = 20.dp)
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            // Modern PS5 Header Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            val isWideTwoPane = maxWidth >= 520.dp
+
+            Column(
+                modifier = Modifier.fillMaxSize()
             ) {
+                // Modern PS5 Window Header
                 Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = null,
+                                tint = ConsoleIceCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = stringResource(R.string.action_settings),
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                color = ConsoleTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_subtitle),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ConsoleTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    val (closeFocusSource, _) = rememberConsoleFocusInteraction()
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp)),
+                            .minimumInteractiveComponentSize()
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                            .consoleTouchSheen(closeFocusSource)
+                            .clickable(
+                                interactionSource = closeFocusSource,
+                                indication = LocalIndication.current,
+                                onClick = onClose
+                            )
+                            .testTag("settings_close_button"),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = null,
-                            tint = ConsoleIceCyan,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = stringResource(R.string.action_settings),
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = ConsoleTextPrimary
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_subtitle),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ConsoleTextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_close),
+                            tint = ConsoleTextPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                        .testTag("settings_close_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.cd_close),
-                        tint = ConsoleTextPrimary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
-
-            if (isWideTwoPane) {
-                // PS5 Split-Pane Settings Layout for Landscape / Tablets
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
+                if (isWideTwoPane) {
+                    // PS5 Split-Pane Settings Layout inside floating window
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                     Column(
                         modifier = Modifier
                             .width(236.dp)
@@ -300,8 +331,8 @@ fun ConsoleSettingsOverlay(
                     AnimatedContent(
                         targetState = selectedCategory,
                         transitionSpec = {
-                            fadeIn(tween(140, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(110, easing = FastOutSlowInEasing))
+                            fadeIn(tween(150, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(150, easing = FastOutSlowInEasing))
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -344,7 +375,7 @@ fun ConsoleSettingsOverlay(
                                     onOpenDonation = openDonationAction
                                 )
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                         }
                     }
                 }
@@ -354,7 +385,7 @@ fun ConsoleSettingsOverlay(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     AudioSettingsSection(
                         settings = settings,
@@ -381,23 +412,28 @@ fun ConsoleSettingsOverlay(
                         onSetDefaultLauncher = onSetDefaultLauncher,
                         onOpenDonation = openDonationAction
                     )
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
         }
     }
 
-    if (showDonationDialog) {
-        SupportDialog(
-            onCancel = { showDonationDialog = false },
-            onContinue = {
-                showDonationDialog = false
-                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(TRAKTEER_SUPPORT_URL)).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        AnimatedVisibility(
+            visible = showDonationDialog,
+            enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+        ) {
+            SupportDialog(
+                onCancel = { showDonationDialog = false },
+                onContinue = {
+                    showDonationDialog = false
+                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(TRAKTEER_SUPPORT_URL)).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    runCatching { context.startActivity(browserIntent) }
                 }
-                runCatching { context.startActivity(browserIntent) }
-            }
-        )
+            )
+        }
     }
 }
 
@@ -462,6 +498,7 @@ private fun DisplaySettingsSection(
                             },
                             shape = RoundedCornerShape(14.dp)
                         )
+                        .consoleTouchSheen(focusSource)
                         .clickable(
                             interactionSource = focusSource,
                             indication = LocalIndication.current
@@ -577,6 +614,7 @@ private fun BackdropSettingsSection(
                         },
                         shape = RoundedCornerShape(14.dp)
                     )
+                    .consoleTouchSheen(focusSource)
                     .clickable(
                         interactionSource = focusSource,
                         indication = LocalIndication.current
@@ -634,6 +672,7 @@ private fun BackdropSettingsSection(
                     },
                     shape = RoundedCornerShape(14.dp)
                 )
+                .consoleTouchSheen(pickFocusSource)
                 .clickable(
                     interactionSource = pickFocusSource,
                     indication = LocalIndication.current,
@@ -662,6 +701,7 @@ private fun BackdropSettingsSection(
         }
 
         if (!settings.customWallpaperUri.isNullOrBlank()) {
+            val (clearFocusSource, _) = rememberConsoleFocusInteraction()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -669,7 +709,12 @@ private fun BackdropSettingsSection(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.04f))
                     .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onClearCustomWallpaper)
+                    .consoleTouchSheen(clearFocusSource)
+                    .clickable(
+                        interactionSource = clearFocusSource,
+                        indication = LocalIndication.current,
+                        onClick = onClearCustomWallpaper
+                    )
                     .padding(horizontal = 12.dp, vertical = 10.dp)
                     .testTag("settings_clear_wallpaper"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -696,6 +741,7 @@ private fun SystemSettingsSection(
 ) {
     SettingsGroupCard(title = stringResource(R.string.settings_cat_system)) {
         if (hiddenCount > 0) {
+            val (restoreFocusSource, _) = rememberConsoleFocusInteraction()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -703,7 +749,12 @@ private fun SystemSettingsSection(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.05f))
                     .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onClearHiddenApps)
+                    .consoleTouchSheen(restoreFocusSource)
+                    .clickable(
+                        interactionSource = restoreFocusSource,
+                        indication = LocalIndication.current,
+                        onClick = onClearHiddenApps
+                    )
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -719,6 +770,7 @@ private fun SystemSettingsSection(
         }
 
         if (!isDefaultLauncher) {
+            val (launcherFocusSource, _) = rememberConsoleFocusInteraction()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -726,7 +778,12 @@ private fun SystemSettingsSection(
                     .clip(RoundedCornerShape(14.dp))
                     .background(Color.White.copy(alpha = 0.10f))
                     .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-                    .clickable(onClick = onSetDefaultLauncher)
+                    .consoleTouchSheen(launcherFocusSource)
+                    .clickable(
+                        interactionSource = launcherFocusSource,
+                        indication = LocalIndication.current,
+                        onClick = onSetDefaultLauncher
+                    )
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -762,6 +819,7 @@ private fun SystemSettingsSection(
                     color = if (donationFocused) Color.White else Color.White.copy(alpha = 0.22f),
                     shape = RoundedCornerShape(14.dp)
                 )
+                .consoleTouchSheen(donationFocusSource)
                 .clickable(
                     interactionSource = donationFocusSource,
                     indication = LocalIndication.current,
@@ -804,21 +862,30 @@ private fun SettingsSidebarTile(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val (tileFocusSource, isFocused) = rememberConsoleFocusInteraction()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(16.dp))
             .background(
-                if (selected) Color.White.copy(alpha = 0.16f)
-                else Color.White.copy(alpha = 0.04f)
+                when {
+                    selected -> Color.White.copy(alpha = 0.16f)
+                    isFocused -> Color.White.copy(alpha = 0.12f)
+                    else -> Color.White.copy(alpha = 0.04f)
+                }
             )
             .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.09f),
+                width = if (selected || isFocused) 1.5.dp else 1.dp,
+                color = if (selected || isFocused) Color.White else Color.White.copy(alpha = 0.09f),
                 shape = RoundedCornerShape(16.dp)
             )
-            .clickable(onClick = onClick)
+            .consoleTouchSheen(tileFocusSource)
+            .clickable(
+                interactionSource = tileFocusSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -915,6 +982,7 @@ private fun SettingSwitchRow(
                 color = if (isFocused) Color.White else Color.White.copy(alpha = 0.10f),
                 shape = RoundedCornerShape(14.dp)
             )
+            .consoleTouchSheen(focusSource)
             .clickable(
                 interactionSource = focusSource,
                 indication = LocalIndication.current
@@ -952,48 +1020,106 @@ private fun SupportDialog(
     onCancel: () -> Unit,
     onContinue: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        containerColor = ConsoleSurfaceElevated,
-        titleContentColor = ConsoleTextPrimary,
-        textContentColor = ConsoleTextSecondary,
-        title = {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.52f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onCancel
+            )
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 400.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xF5191C26),
+                            Color(0xF80D0F14)
+                        )
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(22.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
             Text(
                 text = stringResource(R.string.donation_dialog_title),
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = ConsoleTextPrimary
             )
-        },
-        text = {
             Text(
                 text = stringResource(R.string.donation_dialog_desc),
                 style = MaterialTheme.typography.bodyMedium,
                 color = ConsoleTextSecondary
             )
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onCancel,
-                modifier = Modifier.testTag("support_cancel_button")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = stringResource(R.string.donation_cancel_button),
-                    color = ConsoleTextSecondary
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onContinue,
-                modifier = Modifier.testTag("support_continue_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.donation_continue_button),
-                    color = ConsoleIceCyan,
-                    fontWeight = FontWeight.Bold
-                )
+                val (cancelSource, _) = rememberConsoleFocusInteraction()
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+                        .consoleTouchSheen(cancelSource)
+                        .clickable(
+                            interactionSource = cancelSource,
+                            indication = LocalIndication.current,
+                            onClick = onCancel
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("support_cancel_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.donation_cancel_button),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ConsoleTextSecondary
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                val (continueSource, _) = rememberConsoleFocusInteraction()
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White)
+                        .consoleTouchSheen(continueSource)
+                        .clickable(
+                            interactionSource = continueSource,
+                            indication = LocalIndication.current,
+                            onClick = onContinue
+                        )
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                        .testTag("support_continue_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.donation_continue_button),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = ConsoleObsidian
+                    )
+                }
             }
         }
-    )
+    }
 }
 
 private fun OrientationMode.shortLabel(): String = when (this) {

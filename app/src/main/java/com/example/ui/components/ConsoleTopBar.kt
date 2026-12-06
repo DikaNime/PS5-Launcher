@@ -15,20 +15,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Battery2Bar
+import androidx.compose.material.icons.rounded.Battery4Bar
+import androidx.compose.material.icons.rounded.Battery5Bar
+import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.BatteryStd
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SignalCellularAlt
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,14 +53,15 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ConsoleMenu
 import com.example.model.SystemTelemetry
+import com.example.ui.theme.ConsoleError
 import com.example.ui.theme.ConsoleIceCyan
-import com.example.ui.theme.ConsoleSuccess
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
 
@@ -70,6 +75,7 @@ fun ConsoleTopBar(
     onSelectMenu: (String) -> Unit,
     onLongPressCustomMenu: (ConsoleMenu) -> Unit,
     onAddManualMenu: () -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -80,8 +86,9 @@ fun ConsoleTopBar(
             .statusBarsPadding()
             .padding(
                 horizontal = 24.dp,
-                vertical = if (isCompactHeight) 4.dp else 8.dp
-            ),
+                vertical = if (isCompactHeight) 2.dp else 4.dp
+            )
+            .height(if (isCompactHeight) 48.dp else 52.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -116,7 +123,7 @@ fun ConsoleTopBar(
                 }
                 .horizontalScroll(tabsScrollState)
                 .focusProperties { canFocus = false },
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             menus.forEach { menu ->
@@ -131,48 +138,79 @@ fun ConsoleTopBar(
                 )
             }
 
-            // Compact "+" only button (no "Menu" text)
+            // Minimal borderless "+" trigger for custom shelves
+            val (addMenuSource, _) = rememberConsoleFocusInteraction()
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .size(28.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.10f))
+                    .consoleTouchSheen(addMenuSource)
                     .focusProperties { canFocus = false }
-                    .clickable(onClick = onAddManualMenu)
+                    .clickable(
+                        interactionSource = addMenuSource,
+                        indication = LocalIndication.current,
+                        onClick = onAddManualMenu
+                    )
                     .testTag("add_manual_menu_button"),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = stringResource(R.string.add_manual_menu),
-                    tint = ConsoleIceCyan,
+                    tint = ConsoleTextSecondary.copy(alpha = 0.65f),
                     modifier = Modifier.size(16.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
-        // Right: Gear Settings icon + Network + Battery + Clock
+        // Right: Search & Settings icons, Phone Battery + Percentage, and Clock
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val (searchFocusSource, searchFocused) = rememberConsoleFocusInteraction()
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(if (searchFocused) Color.White else Color.Transparent)
+                    .then(
+                        if (searchFocused) Modifier.border(1.5.dp, ConsoleIceCyan, CircleShape)
+                        else Modifier
+                    )
+                    .consoleTouchSheen(searchFocusSource)
+                    .clickable(
+                        interactionSource = searchFocusSource,
+                        indication = LocalIndication.current,
+                        onClick = onOpenSearch
+                    )
+                    .testTag("top_search_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.cd_search),
+                    tint = if (searchFocused) Color.Black else ConsoleTextPrimary.copy(alpha = 0.92f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
             val (gearFocusSource, gearFocused) = rememberConsoleFocusInteraction()
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (gearFocused) Color.White
-                        else Color.White.copy(alpha = 0.10f)
-                    )
+                    .background(if (gearFocused) Color.White else Color.Transparent)
                     .then(
                         if (gearFocused) Modifier.border(1.5.dp, ConsoleIceCyan, CircleShape)
                         else Modifier
                     )
+                    .consoleTouchSheen(gearFocusSource)
                     .focusRequester(settingsFocusRequester)
                     .clickable(
                         interactionSource = gearFocusSource,
@@ -185,51 +223,52 @@ fun ConsoleTopBar(
                 Icon(
                     imageVector = Icons.Rounded.Settings,
                     contentDescription = stringResource(R.string.cd_settings),
-                    tint = if (gearFocused) Color.Black else ConsoleTextPrimary,
-                    modifier = Modifier.size(17.dp)
+                    tint = if (gearFocused) Color.Black else ConsoleTextPrimary.copy(alpha = 0.92f),
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Icon(
-                imageVector = when {
-                    !telemetry.isOnline -> Icons.Rounded.WifiOff
-                    telemetry.isWifi -> Icons.Rounded.Wifi
-                    else -> Icons.Rounded.SignalCellularAlt
-                },
-                contentDescription = if (telemetry.isOnline) {
-                    stringResource(R.string.cd_wifi_connected)
-                } else {
-                    stringResource(R.string.cd_wifi_offline)
-                },
-                tint = if (telemetry.isOnline) ConsoleTextPrimary else ConsoleTextSecondary,
-                modifier = Modifier.size(14.dp)
-            )
-
+            val batteryIcon = when {
+                telemetry.isCharging -> Icons.Rounded.BatteryChargingFull
+                telemetry.batteryPercent <= 15 -> Icons.Rounded.BatteryAlert
+                telemetry.batteryPercent <= 35 -> Icons.Rounded.Battery2Bar
+                telemetry.batteryPercent <= 60 -> Icons.Rounded.Battery4Bar
+                telemetry.batteryPercent <= 85 -> Icons.Rounded.Battery5Bar
+                else -> Icons.Rounded.BatteryFull
+            }
+            val batteryTint = when {
+                telemetry.isCharging -> ConsoleIceCyan
+                telemetry.batteryPercent <= 15 -> ConsoleError
+                else -> ConsoleTextPrimary.copy(alpha = 0.92f)
+            }
             Row(
+                modifier = Modifier
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("top_battery_status"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Icon(
-                    imageVector = if (telemetry.isCharging) {
-                        Icons.Rounded.BatteryChargingFull
-                    } else {
-                        Icons.Rounded.BatteryStd
-                    },
-                    contentDescription = stringResource(R.string.cd_battery),
-                    tint = if (telemetry.isCharging) ConsoleSuccess else ConsoleTextPrimary,
-                    modifier = Modifier.size(14.dp)
+                    imageVector = batteryIcon,
+                    contentDescription = "${stringResource(R.string.cd_battery)} ${telemetry.batteryPercent}%",
+                    tint = batteryTint,
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = "${telemetry.batteryPercent}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ConsoleTextSecondary
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                    color = batteryTint,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
             Text(
                 text = telemetry.currentTimeText,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
-                color = ConsoleTextPrimary
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+                color = ConsoleTextPrimary.copy(alpha = 0.94f),
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -250,13 +289,18 @@ private fun ConsoleMenuTabItem(
         label = "tabColor"
     )
 
+    val (tabInteractionSource, _) = rememberConsoleFocusInteraction()
     // Clean PS5 tab text without underline or border box; switched via L1/R1 on controller
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
+            .widthIn(max = 136.dp)
             .clip(CircleShape)
+            .consoleTouchSheen(tabInteractionSource)
             .focusProperties { canFocus = false }
             .combinedClickable(
+                interactionSource = tabInteractionSource,
+                indication = LocalIndication.current,
                 onClick = onClick,
                 onLongClick = onLongClick
             )

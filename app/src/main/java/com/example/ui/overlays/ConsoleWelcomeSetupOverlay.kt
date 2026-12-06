@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.InstalledApp
 import com.example.ui.components.AppIconImage
+import com.example.ui.components.consoleTouchSheen
 import com.example.ui.components.rememberConsoleFocusInteraction
 import com.example.ui.theme.ConsoleElectricBlue
 import com.example.ui.theme.ConsoleIceCyan
@@ -69,7 +70,6 @@ import com.example.ui.theme.ConsoleSurfaceElevated
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 fun ConsoleWelcomeSetupOverlay(
@@ -169,8 +169,8 @@ fun ConsoleWelcomeSetupOverlay(
         AnimatedContent(
             targetState = step,
             transitionSpec = {
-                fadeIn(tween(140, easing = FastOutSlowInEasing)) togetherWith
-                    fadeOut(tween(110, easing = FastOutSlowInEasing))
+                fadeIn(tween(150, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(150, easing = FastOutSlowInEasing))
             },
             label = "welcomeSetupSteps"
         ) { currentStep ->
@@ -236,14 +236,10 @@ fun ConsoleWelcomeSetupOverlay(
                         ) {
                             showcaseApps.forEachIndexed { index, app ->
                                 val itemAlpha = remember(app.packageName) { Animatable(0f) }
-                                val itemScale = remember(app.packageName) { Animatable(0.64f) }
-                                val itemSlideX = remember(app.packageName) { Animatable(24f) }
 
                                 LaunchedEffect(app.packageName) {
-                                    delay(80L + index * 55L)
-                                    launch { itemAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
-                                    launch { itemScale.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
-                                    launch { itemSlideX.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
+                                    delay(60L + index * 35L)
+                                    itemAlpha.animateTo(1f, tween(160, easing = FastOutSlowInEasing))
                                 }
 
                                 val isLead = index == 0
@@ -257,10 +253,6 @@ fun ConsoleWelcomeSetupOverlay(
                                     modifier = Modifier
                                         .graphicsLayer {
                                             alpha = itemAlpha.value
-                                            val s = itemScale.value
-                                            scaleX = s
-                                            scaleY = s
-                                            translationX = itemSlideX.value
                                         }
                                         .size(cardSize)
                                         .clip(RoundedCornerShape(if (isLead) 16.dp else 12.dp))
@@ -312,6 +304,7 @@ fun ConsoleWelcomeSetupOverlay(
                                 if (btnFocused) Modifier.border(2.dp, ConsoleIceCyan, RoundedCornerShape(50))
                                 else Modifier
                             )
+                            .consoleTouchSheen(btnFocusSource)
                             .focusRequester(nextFocusRequester)
                             .clickable(
                                 interactionSource = btnFocusSource,
@@ -401,6 +394,7 @@ fun ConsoleWelcomeSetupOverlay(
                                     if (defaultFocused) Modifier.border(2.dp, ConsoleIceCyan, RoundedCornerShape(50))
                                     else Modifier
                                 )
+                                .consoleTouchSheen(defaultFocusSource)
                                 .focusRequester(defaultFocusRequester)
                                 .clickable(
                                     interactionSource = defaultFocusSource,
@@ -439,6 +433,7 @@ fun ConsoleWelcomeSetupOverlay(
                                     color = if (skipFocused) Color.White else Color.White.copy(alpha = 0.34f),
                                     shape = RoundedCornerShape(50)
                                 )
+                                .consoleTouchSheen(skipFocusSource)
                                 .focusRequester(skipFocusRequester)
                                 .clickable(
                                     interactionSource = skipFocusSource,

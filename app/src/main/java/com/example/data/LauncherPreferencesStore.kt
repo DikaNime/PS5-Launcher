@@ -21,7 +21,9 @@ private val Context.launcherDataStore: DataStore<Preferences> by preferencesData
     name = "horizon_launcher_prefs"
 )
 
-const val MENU_ID_HOME = "home"
+const val MENU_ID_GAMES = "games"
+const val MENU_ID_MEDIA = "media"
+const val MENU_ID_HOME = MENU_ID_GAMES
 
 data class LauncherPersistedState(
     val customMenus: List<ConsoleMenu> = emptyList(),
@@ -90,7 +92,7 @@ class LauncherPreferencesStore(private val context: Context) {
         val menuAssignments = mutableMapOf<String, MutableSet<String>>()
         val legacyHome = prefs[Keys.HOME_PACKAGES] ?: emptySet()
         if (legacyHome.isNotEmpty()) {
-            menuAssignments[MENU_ID_HOME] = legacyHome.toMutableSet()
+            menuAssignments.getOrPut(MENU_ID_GAMES) { mutableSetOf() }.addAll(legacyHome)
         }
         (prefs[Keys.MENU_ASSIGNMENTS] ?: emptySet()).forEach { raw ->
             val sep = raw.indexOf('|')
@@ -122,7 +124,7 @@ class LauncherPreferencesStore(private val context: Context) {
                 backdropStyle = style,
                 customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
                 particlesEnabled = prefs[Keys.PARTICLES_ENABLED] ?: true,
-                dynamicAccentGlow = prefs[Keys.DYNAMIC_ACCENT_GLOW] ?: true,
+                dynamicAccentGlow = prefs[Keys.DYNAMIC_ACCENT_GLOW] ?: false,
                 showAppNamesOnShelf = prefs[Keys.SHOW_APP_NAMES] ?: true,
                 ps5SoundEnabled = prefs[Keys.PS5_SOUND_ENABLED] ?: true,
                 soundVolume = 1.0f,
@@ -161,7 +163,7 @@ class LauncherPreferencesStore(private val context: Context) {
     }
 
     suspend fun deleteCustomMenu(menuId: String) {
-        if (menuId == MENU_ID_HOME) return
+        if (menuId == MENU_ID_GAMES || menuId == MENU_ID_MEDIA) return
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.CUSTOM_MENUS] = (prefs[Keys.CUSTOM_MENUS] ?: emptySet())
                 .filterNot { raw ->
@@ -177,7 +179,7 @@ class LauncherPreferencesStore(private val context: Context) {
 
     suspend fun setAppInMenu(menuId: String, packageName: String, inMenu: Boolean) {
         context.launcherDataStore.edit { prefs ->
-            if (menuId == MENU_ID_HOME) {
+            if (menuId == MENU_ID_GAMES || menuId == "home") {
                 val legacy = prefs[Keys.HOME_PACKAGES]?.toMutableSet() ?: mutableSetOf()
                 if (inMenu) legacy.add(packageName) else legacy.remove(packageName)
                 prefs[Keys.HOME_PACKAGES] = legacy

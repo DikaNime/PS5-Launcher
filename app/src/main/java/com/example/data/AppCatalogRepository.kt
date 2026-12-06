@@ -24,6 +24,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
@@ -296,36 +297,7 @@ class AppCatalogRepository(
         val fallbackIntent = packageManager.getLaunchIntentForPackage(app.packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         }
-        val resolvedSource = launchSource?.takeIf { it.width > 0 && it.height > 0 }
-            ?: callerActivity?.window?.decorView?.takeIf { it.width > 0 && it.height > 0 }?.let { decor ->
-                LaunchSourceBounds(
-                    sourceView = decor,
-                    startX = decor.width / 2,
-                    startY = decor.height / 2,
-                    width = 1,
-                    height = 1
-                )
-            }
-        val optionsBundle = resolvedSource?.let { source ->
-            val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                ActivityOptions.makeClipRevealAnimation(
-                    source.sourceView,
-                    source.startX,
-                    source.startY,
-                    source.width,
-                    source.height
-                )
-            } else {
-                ActivityOptions.makeScaleUpAnimation(
-                    source.sourceView,
-                    source.startX,
-                    source.startY,
-                    source.width,
-                    source.height
-                )
-            }
-            options.toBundle()
-        }
+        val optionsBundle = buildLaunchOptionsBundle(launcherContext, launchSource)
         return runCatching {
             launcherContext.startActivity(componentIntent, optionsBundle)
             true
@@ -339,6 +311,64 @@ class AppCatalogRepository(
                 false
             }
         }
+    }
+
+    fun openPlayStore(
+        callerActivity: Activity? = null,
+        launchSource: LaunchSourceBounds? = null
+    ): Boolean {
+        val launcherContext: Context = callerActivity?.takeIf { !it.isFinishing && !it.isDestroyed } ?: context
+        val optionsBundle = buildLaunchOptionsBundle(launcherContext, launchSource)
+
+        val vendingIntent = packageManager.getLaunchIntentForPackage("com.android.vending")?.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+        }
+        if (vendingIntent != null && runCatching { launcherContext.startActivity(vendingIntent, optionsBundle); true }.getOrDefault(false)) {
+            return true
+        }
+
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=")).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        if (runCatching { launcherContext.startActivity(marketIntent, optionsBundle); true }.getOrDefault(false)) {
+            return true
+        }
+
+        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store")).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        return runCatching { launcherContext.startActivity(webIntent, optionsBundle); true }.getOrDefault(false)
+    }
+
+    private fun buildLaunchOptionsBundle(
+        launcherContext: Context,
+        launchSource: LaunchSourceBounds?
+    ): Bundle {
+        if (launchSource != null && launchSource.width > 0 && launchSource.height > 0) {
+            val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                ActivityOptions.makeClipRevealAnimation(
+                    launchSource.sourceView,
+                    launchSource.startX,
+                    launchSource.startY,
+                    launchSource.width,
+                    launchSource.height
+                )
+            } else {
+                ActivityOptions.makeScaleUpAnimation(
+                    launchSource.sourceView,
+                    launchSource.startX,
+                    launchSource.startY,
+                    launchSource.width,
+                    launchSource.height
+                )
+            }
+            return options.toBundle()
+        }
+        return ActivityOptions.makeCustomAnimation(
+            launcherContext,
+            com.example.R.anim.launcher_enter,
+            com.example.R.anim.launcher_exit
+        ).toBundle()
     }
 
     fun openAppInfo(packageName: String) {

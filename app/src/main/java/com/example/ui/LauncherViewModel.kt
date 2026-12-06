@@ -9,7 +9,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.audio.ConsoleSoundEngine
 import com.example.data.AppCatalogRepository
 import com.example.data.LauncherPreferencesStore
+import com.example.data.MENU_ID_GAMES
 import com.example.data.MENU_ID_HOME
+import com.example.data.MENU_ID_MEDIA
 import com.example.model.AppCategory
 import com.example.model.BackdropStyle
 import com.example.model.ConsoleMenu
@@ -40,7 +42,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val repository = AppCatalogRepository(application.applicationContext)
     private val soundEngine = ConsoleSoundEngine(application.applicationContext)
 
-    private val _activeMenuId = MutableStateFlow(MENU_ID_HOME)
+    private val _activeMenuId = MutableStateFlow(MENU_ID_GAMES)
     private val _focusedPackage = MutableStateFlow<String?>(null)
 
     private val _activeOverlay = MutableStateFlow<LauncherOverlay>(LauncherOverlay.None)
@@ -69,12 +71,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         prefsStore.stateFlow,
         _activeMenuId
     ) { rawApps, telemetry, persisted, activeMenuId ->
-        val homeMenu = ConsoleMenu(id = MENU_ID_HOME, title = "Beranda", isDefaultHome = true)
-        val allMenus = listOf(homeMenu) + persisted.customMenus
+        val homeMenu = ConsoleMenu(id = MENU_ID_GAMES, title = "Beranda", isDefaultHome = true)
+        val gamesMenu = ConsoleMenu(id = MENU_ID_MEDIA, title = "Games", isDefaultHome = true)
+        val allMenus = listOf(homeMenu, gamesMenu) + persisted.customMenus
         val activeMenu = allMenus.firstOrNull { it.id == activeMenuId } ?: homeMenu
         val activeMenuPackages = persisted.menuPackages[activeMenu.id] ?: emptySet()
 
-        val allApps = rawApps.map { raw ->
+        val allApps = rawApps.mapIndexed { index, raw ->
             val category = when {
                 raw.packageName in persisted.customGamePackages -> AppCategory.GAME
                 raw.packageName in persisted.customMediaPackages -> AppCategory.MEDIA
@@ -90,18 +93,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isPinned = raw.packageName in persisted.pinnedPackages,
                 isHidden = raw.packageName in persisted.hiddenPackages,
                 lastLaunchedAt = persisted.recentLaunchTimestamps[raw.packageName] ?: 0L,
-                isSystemApp = raw.isSystemApp
+                isSystemApp = raw.isSystemApp,
+                subtitle = ""
             )
         }
 
-        // Each menu starts empty and displays ONLY apps manually added to that menu
-        val shelfApps = allApps
-            .filter { it.isInActiveMenu && !it.isHidden }
+        val realAssignedApps = allApps
+            .filter { !it.isHidden && (it.isInActiveMenu || ((activeMenu.id == MENU_ID_GAMES || activeMenu.id == MENU_ID_MEDIA) && it.category == AppCategory.GAME)) }
             .sortedWith(
-                compareByDescending<InstalledApp> { it.isPinned }
+                compareByDescending<InstalledApp> { it.isInActiveMenu }
+                    .thenByDescending { it.isPinned }
                     .thenByDescending { it.lastLaunchedAt }
                     .thenBy { it.label.lowercase() }
             )
+
+        val shelfApps = when (activeMenu.id) {
+            MENU_ID_GAMES, MENU_ID_MEDIA -> realAssignedApps
+            else -> allApps
+                .filter { it.isInActiveMenu && !it.isHidden }
+                .sortedWith(
+                    compareByDescending<InstalledApp> { it.isPinned }
+                        .thenByDescending { it.lastLaunchedAt }
+                        .thenBy { it.label.lowercase() }
+                )
+        }
 
         BaseCatalogSnapshot(
             hasCompletedSetup = persisted.hasCompletedSetup,
@@ -154,11 +169,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             uiState
-                .map { (it as? LauncherUiState.Ready)?.focusedApp?.packageName }
-                .distinctUntilChanged()
-                .collect { pkg ->
-                    if (pkg != null) {
-                        repository.ensureFocusedAccent(pkg)
+                .map { (it as? LauncherUiState.Ready)?.focusedApp }
+                .distinctUntilChanged { a, b -> a?.packageName == b?.packageName }
+                .collect { app ->
+                    if (app != null) {
+                        repository.ensureFocusedAccent(app.packageName)
                     }
                 }
         }
@@ -217,12 +232,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteCustomMenu(menuId: String) {
-        if (menuId == MENU_ID_HOME) return
+        if (menuId == MENU_ID_GAMES || menuId == MENU_ID_MEDIA) return
         soundEngine.playBack()
         viewModelScope.launch {
             prefsStore.deleteCustomMenu(menuId)
             if (_activeMenuId.value == menuId) {
-                _activeMenuId.value = MENU_ID_HOME
+                _activeMenuId.value = MENU_ID_GAMES
                 _focusedPackage.value = null
             }
         }
@@ -320,6 +335,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 prefsStore.recordLaunch(app.packageName)
             }
         }
+    }
+
+    fun openPlayStore(
+        callerActivity: Activity? = null,
+        launchSource: LaunchSourceBounds? = null
+    ) {
+        soundEngine.playLaunch()
+        _activeOverlay.value = LauncherOverlay.None
+        repository.openPlayStore(callerActivity, launchSource)
     }
 
     fun onHostResumed() {
@@ -489,4 +513,5 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         soundEngine.release()
         repository.release()
     }
+
 }

@@ -10,7 +10,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -19,27 +18,28 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.FlingBehavior
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -58,16 +58,15 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,38 +78,151 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.InstalledApp
 import com.example.model.LaunchBoundsHolder
 import com.example.model.LaunchSourceBounds
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private val Ps5EaseOut = CubicBezierEasing(0.16f, 0.88f, 0.22f, 1.0f)
+class Ps5ShelfLockCoordinator(
+    val listState: LazyListState
+) {
+    var leftPeekPx: Int by mutableIntStateOf(1)
+    var totalItems: Int by mutableIntStateOf(0)
+    var currentFocusedIndex: Int by mutableIntStateOf(0)
+    var isListDragging: Boolean by mutableStateOf(false)
+    var isExternalDragging: Boolean by mutableStateOf(false)
+    var gestureActive: Boolean by mutableStateOf(false)
+    var snapRequestTick: Int by mutableIntStateOf(0)
+    var handledByFling: Boolean = false
+    var dragStartIndex: Int = 0
+    var totalRawDragX: Float = 0f
+    var isRtl: Boolean = false
+    var onLockIndex: (Int) -> Unit = {}
+
+    val isDragging: Boolean
+        get() = isListDragging || isExternalDragging || gestureActive
+
+    fun resolveNextIndex(screenVelocityX: Float, screenDragX: Float): Int {
+        val total = totalItems.coerceAtLeast(1)
+        val startIdx = dragStartIndex.coerceIn(0, total - 1)
+        val peekPx = leftPeekPx.coerceAtLeast(1).toFloat()
+        val dirSign = if (isRtl) -1f else 1f
+        val forwardVelocity = -screenVelocityX * dirSign
+        val forwardDrag = -screenDragX * dirSign
+
+        return when {
+            abs(forwardVelocity) >= 2400f -> {
+                val steps = (forwardVelocity / 2000f).roundToInt().coerceIn(-3, 3)
+                (startIdx + steps).coerceIn(0, total - 1)
+            }
+            abs(forwardDrag) >= peekPx * 1.35f -> {
+                val count = (forwardDrag / peekPx).roundToInt().coerceIn(-3, 3)
+                (startIdx + count).coerceIn(0, total - 1)
+            }
+            abs(forwardVelocity) >= 130f -> {
+                val step = if (forwardVelocity > 0f) 1 else -1
+                (startIdx + step).coerceIn(0, total - 1)
+            }
+            abs(forwardDrag) >= peekPx * 0.24f -> {
+                val step = if (forwardDrag > 0f) 1 else -1
+                (startIdx + step).coerceIn(0, total - 1)
+            }
+            else -> startIdx
+        }
+    }
+
+    val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (source == NestedScrollSource.UserInput && abs(available.x) > 0.01f) {
+                if (!gestureActive) {
+                    gestureActive = true
+                    handledByFling = false
+                    dragStartIndex = currentFocusedIndex
+                    totalRawDragX = 0f
+                }
+                totalRawDragX += available.x
+            }
+            return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            if (!isDragging && abs(available.x) < 1f && abs(totalRawDragX) < 1f) {
+                return Velocity.Zero
+            }
+            val nextIdx = resolveNextIndex(
+                screenVelocityX = available.x,
+                screenDragX = totalRawDragX
+            )
+            handledByFling = true
+            gestureActive = false
+            isListDragging = false
+            isExternalDragging = false
+            totalRawDragX = 0f
+            onLockIndex(nextIdx)
+            snapRequestTick++
+            return available
+        }
+    }
+
+    val flingBehavior: FlingBehavior = object : FlingBehavior {
+        override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+            if (handledByFling) {
+                return 0f
+            }
+            val screenVelX = if (isRtl) initialVelocity else -initialVelocity
+            val nextIdx = resolveNextIndex(
+                screenVelocityX = screenVelX,
+                screenDragX = totalRawDragX
+            )
+            handledByFling = true
+            gestureActive = false
+            isListDragging = false
+            isExternalDragging = false
+            totalRawDragX = 0f
+            onLockIndex(nextIdx)
+            snapRequestTick++
+            return 0f
+        }
+    }
+}
+
+@Composable
+fun rememberPs5ShelfLockCoordinator(listState: LazyListState): Ps5ShelfLockCoordinator =
+    remember(listState) { Ps5ShelfLockCoordinator(listState) }
 
 @Composable
 fun ConsoleCardRail(
@@ -127,23 +239,17 @@ fun ConsoleCardRail(
     onFocusActionTile: (ShelfActionTile) -> Unit,
     onLaunchApp: (InstalledApp, LaunchSourceBounds?) -> Unit,
     onLongPressApp: (InstalledApp) -> Unit,
+    onOpenPlayStore: (LaunchSourceBounds?) -> Unit,
     onOpenAddToHome: () -> Unit,
     onOpenLibrary: () -> Unit,
+    onFocusedAppBoundsChanged: (LaunchSourceBounds?) -> Unit = {},
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
-    snapFlingBehavior: FlingBehavior = rememberSnapFlingBehavior(
-        lazyListState = listState,
-        snapPosition = SnapPosition.Start
-    ),
+    lockCoordinator: Ps5ShelfLockCoordinator = rememberPs5ShelfLockCoordinator(listState),
     externalScrollInteractionSource: InteractionSource? = null
 ) {
-    val scope = rememberCoroutineScope()
-    var activeDragCount by remember { mutableIntStateOf(0) }
     var pendingUserSnap by remember { mutableStateOf(false) }
-    var isProgrammaticGlide by remember { mutableStateOf(false) }
-    var glideJob by remember { mutableStateOf<Job?>(null) }
-    var activeGlideToken by remember { mutableIntStateOf(0) }
-    var touchLockedTargetIndex by remember { mutableIntStateOf(-1) }
+    var isProgrammaticSnap by remember { mutableStateOf(false) }
 
     val latestApps by rememberUpdatedState(apps)
     val latestOnFocusApp by rememberUpdatedState(onFocusApp)
@@ -162,52 +268,48 @@ fun ConsoleCardRail(
     }
     val targetScrollIndex = when (effectiveActionTile) {
         ShelfActionTile.ADD_APP -> apps.size
-        ShelfActionTile.LIBRARY -> apps.size + 1
+        ShelfActionTile.STORE -> apps.size + 1
+        ShelfActionTile.LIBRARY -> apps.size + 2
         null -> focusedAppIndex
-    }
-    val latestTargetScrollIndex by rememberUpdatedState(targetScrollIndex)
-
-    fun startSmoothGlide(targetIdx: Int, durationNanos: Long) {
-        val token = ++activeGlideToken
-        glideJob?.cancel()
-        glideJob = scope.launch {
-            isProgrammaticGlide = true
-            try {
-                smoothGlideToIndex(
-                    listState = listState,
-                    targetIndex = targetIdx,
-                    durationNanos = durationNanos
-                )
-            } finally {
-                if (activeGlideToken == token) {
-                    isProgrammaticGlide = false
-                }
-            }
-        }
     }
 
     fun lockSelectionAtIndex(index: Int) {
         val currentApps = latestApps
-        val clamped = index.coerceIn(0, currentApps.size + 1)
+        val clamped = index.coerceIn(0, currentApps.size + 2)
         when {
             clamped in currentApps.indices -> latestOnFocusApp(currentApps[clamped])
             clamped == currentApps.size -> latestOnFocusActionTile(ShelfActionTile.ADD_APP)
+            clamped == currentApps.size + 1 -> latestOnFocusActionTile(ShelfActionTile.STORE)
             else -> latestOnFocusActionTile(ShelfActionTile.LIBRARY)
         }
+    }
+
+    lockCoordinator.totalItems = apps.size + 3
+    lockCoordinator.currentFocusedIndex = targetScrollIndex.coerceAtLeast(0)
+    lockCoordinator.isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    if (!lockCoordinator.isDragging && !listState.isScrollInProgress) {
+        lockCoordinator.dragStartIndex = targetScrollIndex.coerceAtLeast(0)
+    }
+    lockCoordinator.onLockIndex = { idx ->
+        pendingUserSnap = false
+        lockSelectionAtIndex(idx)
     }
 
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { interaction ->
             when (interaction) {
                 is DragInteraction.Start -> {
-                    activeGlideToken++
-                    glideJob?.cancel()
-                    isProgrammaticGlide = false
-                    activeDragCount++
+                    isProgrammaticSnap = false
+                    if (!lockCoordinator.isDragging) {
+                        lockCoordinator.dragStartIndex = lockCoordinator.currentFocusedIndex
+                        lockCoordinator.handledByFling = false
+                        lockCoordinator.totalRawDragX = 0f
+                    }
+                    lockCoordinator.isListDragging = true
                     pendingUserSnap = true
                 }
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
-                    activeDragCount = (activeDragCount - 1).coerceAtLeast(0)
+                    lockCoordinator.isListDragging = false
                 }
             }
         }
@@ -217,93 +319,20 @@ fun ConsoleCardRail(
         externalScrollInteractionSource?.interactions?.collect { interaction ->
             when (interaction) {
                 is DragInteraction.Start -> {
-                    activeGlideToken++
-                    glideJob?.cancel()
-                    isProgrammaticGlide = false
-                    activeDragCount++
+                    isProgrammaticSnap = false
+                    if (!lockCoordinator.isDragging) {
+                        lockCoordinator.dragStartIndex = lockCoordinator.currentFocusedIndex
+                        lockCoordinator.handledByFling = false
+                        lockCoordinator.totalRawDragX = 0f
+                    }
+                    lockCoordinator.isExternalDragging = true
                     pendingUserSnap = true
                 }
                 is DragInteraction.Stop, is DragInteraction.Cancel -> {
-                    activeDragCount = (activeDragCount - 1).coerceAtLeast(0)
+                    lockCoordinator.isExternalDragging = false
                 }
             }
         }
-    }
-
-    // Reliable post-drag & idle lock watcher: locks whichever app sits in the target lock zone without self-cancelling
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress || activeDragCount > 0 }
-            .distinctUntilChanged()
-            .collect { busy ->
-                if (!busy && !isProgrammaticGlide) {
-                    if (pendingUserSnap) {
-                        pendingUserSnap = false
-                        val visible = listState.layoutInfo.visibleItemsInfo
-                        val anchorItem = visible.firstOrNull { item ->
-                            item.offset + item.size * 0.52f >= 0f
-                        } ?: visible.lastOrNull()
-
-                        if (anchorItem != null) {
-                            val totalCount = latestApps.size + 2
-                            val snappedIdx = anchorItem.index.coerceIn(0, (totalCount - 1).coerceAtLeast(0))
-                            if (snappedIdx != latestTargetScrollIndex) {
-                                touchLockedTargetIndex = snappedIdx
-                            }
-                            lockSelectionAtIndex(snappedIdx)
-                            startSmoothGlide(snappedIdx, durationNanos = 310_000_000L)
-                        }
-                    } else if (latestTargetScrollIndex >= 0) {
-                        val item = listState.layoutInfo.visibleItemsInfo
-                            .firstOrNull { it.index == latestTargetScrollIndex }
-                        if (item == null || abs(item.offset) > 2) {
-                            startSmoothGlide(latestTargetScrollIndex, durationNanos = 290_000_000L)
-                        }
-                    }
-                }
-            }
-    }
-
-    // Single race-free coordinator for menu switching and target locking
-    var lastMenuId by remember { mutableStateOf(activeMenuId) }
-    val menuFadeAlpha = remember { Animatable(1f) }
-    LaunchedEffect(activeMenuId, targetScrollIndex, apps.size) {
-        val menuChanged = lastMenuId != activeMenuId
-        lastMenuId = activeMenuId
-        if (menuChanged) {
-            activeGlideToken++
-            glideJob?.cancel()
-            pendingUserSnap = false
-            touchLockedTargetIndex = -1
-            isProgrammaticGlide = true
-            try {
-                menuFadeAlpha.snapTo(0.25f)
-                val safeTarget = targetScrollIndex.coerceAtLeast(0)
-                listState.scrollToItem(index = safeTarget, scrollOffset = 0)
-                withFrameNanos { }
-                val alignedItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == safeTarget }
-                if (alignedItem != null && abs(alignedItem.offset) > 1) {
-                    listState.scrollToItem(index = safeTarget, scrollOffset = 0)
-                }
-                menuFadeAlpha.animateTo(1f, tween(durationMillis = 140, easing = FastOutSlowInEasing))
-            } finally {
-                if (menuFadeAlpha.value < 1f) {
-                    menuFadeAlpha.snapTo(1f)
-                }
-                isProgrammaticGlide = false
-            }
-            return@LaunchedEffect
-        }
-
-        if (targetScrollIndex < 0) return@LaunchedEffect
-        if (touchLockedTargetIndex == targetScrollIndex) {
-            touchLockedTargetIndex = -1
-            return@LaunchedEffect
-        }
-        if (activeDragCount == 0) {
-            pendingUserSnap = false
-        }
-        touchLockedTargetIndex = -1
-        startSmoothGlide(targetScrollIndex, durationNanos = 350_000_000L)
     }
 
     val borderInfinite = rememberInfiniteTransition(label = "ps5BorderFlow")
@@ -318,6 +347,7 @@ fun ConsoleCardRail(
     )
 
     val selectedLabel = when (effectiveActionTile) {
+        ShelfActionTile.STORE -> stringResource(R.string.action_store)
         ShelfActionTile.ADD_APP -> stringResource(R.string.add_app_to_home)
         ShelfActionTile.LIBRARY -> stringResource(R.string.action_library)
         null -> focusedApp?.label
@@ -330,47 +360,159 @@ fun ConsoleCardRail(
             .focusProperties { canFocus = false }
     ) {
         val isPortraitLayout = maxWidth < 560.dp
-        val focusedTileSize = when {
-            !isPortraitLayout && isCompactHeight -> 86.dp
-            !isPortraitLayout -> 94.dp
-            isCompactHeight -> 78.dp
-            else -> 88.dp
-        }
         val unfocusedTileSize = when {
-            !isPortraitLayout && isCompactHeight -> 56.dp
+            !isPortraitLayout && isCompactHeight -> 52.dp
             !isPortraitLayout -> 62.dp
             isCompactHeight -> 50.dp
-            else -> 56.dp
+            else -> 58.dp
         }
-        val startLockPadding = if (isPortraitLayout) 52.dp else 58.dp
+        val focusedTileSize = when {
+            !isPortraitLayout && isCompactHeight -> 76.dp
+            !isPortraitLayout -> 88.dp
+            isCompactHeight -> 74.dp
+            else -> 84.dp
+        }
+        val itemSpacing = if (isCompactHeight) 8.dp else 10.dp
+        val startLockPadding = 24.dp
+        val shelfVerticalPad = if (isCompactHeight) 4.dp else 6.dp
+        val endLockPadding = (maxWidth - startLockPadding - focusedTileSize).coerceAtLeast(24.dp)
+
+        val density = LocalDensity.current
+        val leftPeekPx = with(density) { (unfocusedTileSize + itemSpacing).roundToPx() }
+        lockCoordinator.leftPeekPx = leftPeekPx
+        val startLockPaddingPx = with(density) { startLockPadding.toPx() }
+        val labelGapPx = with(density) { 14.dp.toPx() }
+        val maxWidthPx = with(density) { maxWidth.toPx() }
+        val endReservePx = with(density) { 20.dp.toPx() }
+
+        // Fallback lock watcher if a gesture ended without fling (e.g. cancelled)
+        LaunchedEffect(listState, leftPeekPx) {
+            snapshotFlow {
+                listState.isScrollInProgress || lockCoordinator.isDragging
+            }
+                .distinctUntilChanged()
+                .collect { busy ->
+                    if (!busy && !isProgrammaticSnap && pendingUserSnap && !lockCoordinator.handledByFling) {
+                        pendingUserSnap = false
+                        val snappedIdx = if (abs(lockCoordinator.totalRawDragX) >= 1f) {
+                            lockCoordinator.resolveNextIndex(0f, lockCoordinator.totalRawDragX)
+                        } else {
+                            val visible = listState.layoutInfo.visibleItemsInfo
+                            val totalCount = latestApps.size + 3
+                            if (visible.isNotEmpty()) {
+                                val atVeryStart = listState.firstVisibleItemIndex == 0 &&
+                                    listState.firstVisibleItemScrollOffset < (leftPeekPx * 0.40f)
+                                val anchorItem = if (atVeryStart) {
+                                    visible.first()
+                                } else {
+                                    visible.minByOrNull { abs(it.offset - leftPeekPx) } ?: visible.last()
+                                }
+                                anchorItem.index.coerceIn(0, (totalCount - 1).coerceAtLeast(0))
+                            } else {
+                                lockCoordinator.currentFocusedIndex
+                            }
+                        }
+                        lockCoordinator.gestureActive = false
+                        lockCoordinator.isListDragging = false
+                        lockCoordinator.isExternalDragging = false
+                        lockCoordinator.totalRawDragX = 0f
+                        lockSelectionAtIndex(snappedIdx)
+                        lockCoordinator.snapRequestTick++
+                    }
+                }
+        }
+
+        // Coordinator: locks selected item near the left (with 1 peek slot when index > 0), fades on menu change
+        var lastMenuId by remember { mutableStateOf(activeMenuId) }
+        val menuFadeAlpha = remember { Animatable(1f) }
+        LaunchedEffect(
+            activeMenuId,
+            targetScrollIndex,
+            apps.size,
+            leftPeekPx,
+            lockCoordinator.snapRequestTick,
+            lockCoordinator.isDragging
+        ) {
+            val menuChanged = lastMenuId != activeMenuId
+            lastMenuId = activeMenuId
+
+            if (menuChanged) {
+                pendingUserSnap = false
+                lockCoordinator.gestureActive = false
+                lockCoordinator.isListDragging = false
+                lockCoordinator.isExternalDragging = false
+                lockCoordinator.totalRawDragX = 0f
+                isProgrammaticSnap = true
+                try {
+                    menuFadeAlpha.snapTo(0.28f)
+                    val safeTarget = targetScrollIndex.coerceAtLeast(0)
+                    val targetOffset = if (safeTarget > 0) -leftPeekPx else 0
+                    listState.scrollToItem(index = safeTarget, scrollOffset = targetOffset)
+                    menuFadeAlpha.animateTo(1f, tween(durationMillis = 160, easing = FastOutSlowInEasing))
+                } finally {
+                    if (menuFadeAlpha.value < 1f) {
+                        menuFadeAlpha.snapTo(1f)
+                    }
+                    isProgrammaticSnap = false
+                }
+                return@LaunchedEffect
+            }
+
+            if (targetScrollIndex < 0 || lockCoordinator.isDragging) {
+                return@LaunchedEffect
+            }
+            pendingUserSnap = false
+            val desiredOffset = if (targetScrollIndex > 0) -leftPeekPx else 0
+            isProgrammaticSnap = true
+            try {
+                listState.animateScrollToItem(index = targetScrollIndex, scrollOffset = desiredOffset)
+            } finally {
+                isProgrammaticSnap = false
+            }
+        }
+
+        val isStoreFocused = effectiveActionTile == ShelfActionTile.STORE
         val isAddFocused = effectiveActionTile == ShelfActionTile.ADD_APP
         val isLibFocused = effectiveActionTile == ShelfActionTile.LIBRARY
-        val libraryTileSize by animateDpAsState(
-            targetValue = if (isLibFocused) focusedTileSize else unfocusedTileSize,
-            animationSpec = tween(durationMillis = 280, easing = Ps5EaseOut),
-            label = "ps5LibraryTileSize"
-        )
-        // Track the last tile's live width so Library can always glide/snap cleanly to offset 0
-        val endLockPadding = (maxWidth - libraryTileSize - startLockPadding).coerceAtLeast(24.dp)
 
-        Column(
+        val labelStartPx by remember(targetScrollIndex, startLockPaddingPx, labelGapPx) {
+            derivedStateOf {
+                val layoutInfo = listState.layoutInfo
+                val focusedItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetScrollIndex }
+                if (focusedItem != null) {
+                    val rightInBox = (focusedItem.offset - layoutInfo.viewportStartOffset) + focusedItem.size
+                    (rightInBox + labelGapPx).coerceAtLeast(startLockPaddingPx)
+                } else {
+                    null
+                }
+            }
+        }
+
+        val labelTopDp = shelfVerticalPad + unfocusedTileSize + 3.dp
+        val labelHeightDp = 26.dp
+        val railHeight = maxOf(
+            focusedTileSize + shelfVerticalPad * 2,
+            labelTopDp + labelHeightDp + 2.dp
+        )
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(railHeight)
                 .graphicsLayer { alpha = menuFadeAlpha.value }
         ) {
             LazyRow(
                 state = listState,
-                flingBehavior = snapFlingBehavior,
+                flingBehavior = lockCoordinator.flingBehavior,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .focusProperties { canFocus = false },
                 contentPadding = PaddingValues(
                     start = startLockPadding,
                     end = endLockPadding,
-                    top = if (isCompactHeight) 4.dp else 6.dp,
-                    bottom = if (isCompactHeight) 4.dp else 6.dp
+                    top = shelfVerticalPad,
+                    bottom = shelfVerticalPad
                 ),
-                horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
                 verticalAlignment = Alignment.Top
             ) {
                 itemsIndexed(
@@ -388,6 +530,11 @@ fun ConsoleCardRail(
                         borderAngleState = borderAngleState,
                         getCachedIcon = getCachedIcon,
                         loadIcon = loadIcon,
+                        onFocusedBoundsChanged = { bounds ->
+                            if (isFocused) {
+                                onFocusedAppBoundsChanged(bounds)
+                            }
+                        },
                         onClick = { bounds ->
                             if (isFocused) onLaunchApp(app, bounds) else onFocusApp(app)
                         },
@@ -397,60 +544,109 @@ fun ConsoleCardRail(
 
                 item(key = "add_app_tile", contentType = "action_tile") {
                     ConsoleActionEndTile(
-                        icon = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.add_app_to_home),
                         focusedTileSize = focusedTileSize,
                         unfocusedTileSize = unfocusedTileSize,
                         isFocused = isAddFocused,
                         isShelfActive = isShelfActive,
                         highlighted = false,
                         borderAngleState = borderAngleState,
-                        onClick = {
+                        onClick = { _ ->
                             if (isAddFocused) onOpenAddToHome()
                             else onFocusActionTile(ShelfActionTile.ADD_APP)
                         },
                         modifier = Modifier.testTag("shelf_add_app_tile")
-                    )
+                    ) { tint, iconSize ->
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = stringResource(R.string.add_app_to_home),
+                            tint = tint,
+                            modifier = Modifier.size(iconSize)
+                        )
+                    }
+                }
+
+                item(key = "store_tile", contentType = "action_tile") {
+                    ConsoleActionEndTile(
+                        focusedTileSize = focusedTileSize,
+                        unfocusedTileSize = unfocusedTileSize,
+                        isFocused = isStoreFocused,
+                        isShelfActive = isShelfActive,
+                        highlighted = false,
+                        borderAngleState = borderAngleState,
+                        onClick = { bounds ->
+                            if (isStoreFocused) onOpenPlayStore(bounds)
+                            else onFocusActionTile(ShelfActionTile.STORE)
+                        },
+                        modifier = Modifier.testTag("shelf_store_tile")
+                    ) { tint, iconSize ->
+                        PlayStationBagIcon(
+                            tint = tint,
+                            modifier = Modifier.size(iconSize)
+                        )
+                    }
                 }
 
                 item(key = "library_end_tile", contentType = "action_tile") {
                     ConsoleActionEndTile(
-                        icon = Icons.Rounded.GridView,
-                        contentDescription = stringResource(R.string.cd_library),
                         focusedTileSize = focusedTileSize,
                         unfocusedTileSize = unfocusedTileSize,
                         isFocused = isLibFocused,
                         isShelfActive = isShelfActive,
                         highlighted = false,
                         borderAngleState = borderAngleState,
-                        forcedAnimatedSize = libraryTileSize,
-                        onClick = {
+                        onClick = { _ ->
                             if (isLibFocused) onOpenLibrary()
                             else onFocusActionTile(ShelfActionTile.LIBRARY)
                         },
                         modifier = Modifier.testTag("shelf_library_tile")
-                    )
+                    ) { tint, iconSize ->
+                        Icon(
+                            imageVector = Icons.Rounded.GridView,
+                            contentDescription = stringResource(R.string.cd_library),
+                            tint = tint,
+                            modifier = Modifier.size(iconSize)
+                        )
+                    }
                 }
             }
 
-            if (showAppNames && !selectedLabel.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                AnimatedContent(
-                    targetState = selectedLabel,
-                    transitionSpec = {
-                        fadeIn(tween(140, easing = FastOutSlowInEasing)) togetherWith
-                            fadeOut(tween(110, easing = FastOutSlowInEasing))
-                    },
-                    label = "shelfSelectedLabel"
-                ) { label ->
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                        color = ConsoleTextPrimary.copy(alpha = 0.94f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = startLockPadding)
-                    )
+            // PS5-style selected app name tucked directly beside the enlarged icon, below smaller icons
+            val currentStartPx = labelStartPx
+            val minLabelWidthPx = with(density) { 60.dp.toPx() }
+            if (showAppNames && !selectedLabel.isNullOrBlank() && currentStartPx != null && currentStartPx + minLabelWidthPx <= maxWidthPx - endReservePx) {
+                val availableWidthDp = with(density) {
+                    (maxWidthPx - currentStartPx - endReservePx).coerceAtLeast(60f).toDp()
+                }
+                val labelTopPx = with(density) { labelTopDp.roundToPx() }
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(currentStartPx.roundToInt(), labelTopPx) }
+                        .width(availableWidthDp)
+                        .height(labelHeightDp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    AnimatedContent(
+                        targetState = selectedLabel,
+                        transitionSpec = {
+                            fadeIn(tween(150, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(150, easing = FastOutSlowInEasing))
+                        },
+                        contentAlignment = Alignment.CenterStart,
+                        label = "shelfSelectedLabel"
+                    ) { label ->
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Normal,
+                                letterSpacing = 0.2.sp
+                            ),
+                            color = ConsoleTextPrimary.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
@@ -468,40 +664,33 @@ private fun ConsoleAppTile(
     borderAngleState: State<Float>,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (String) -> ImageBitmap?,
+    onFocusedBoundsChanged: (LaunchSourceBounds?) -> Unit,
     onClick: (LaunchSourceBounds?) -> Unit,
     onLongClick: () -> Unit
 ) {
     val rootView = LocalView.current
     val boundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
-    // Smooth resize, ring fade in/out, and card content fade in/out on lock
-    val animatedSize by animateDpAsState(
-        targetValue = if (isFocused) focusedTileSize else unfocusedTileSize,
-        animationSpec = tween(durationMillis = 280, easing = Ps5EaseOut),
-        label = "ps5TileSize"
-    )
+    val (interactionSource, _) = rememberConsoleFocusInteraction()
+    // Instant size lock (prevents horizontal sliding of neighboring tiles) + 150ms opacity fade
+    val animatedSize = if (isFocused) focusedTileSize else unfocusedTileSize
     val ringAlpha by animateFloatAsState(
         targetValue = when {
             isFocused && isShelfActive -> 1f
             isFocused -> 0.58f
             else -> 0f
         },
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "ps5RingAlpha"
     )
     val highlightMix by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "ps5HighlightMix"
     )
     val contentFade by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0.78f,
-        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "ps5ContentFade"
-    )
-    val iconScale by animateFloatAsState(
-        targetValue = if (isFocused) 1f else 0.93f,
-        animationSpec = tween(durationMillis = 300, easing = Ps5EaseOut),
-        label = "ps5IconScale"
     )
 
     // Selection light sweep from top-left to bottom-right with smooth sinusoidal fade in/out
@@ -533,13 +722,17 @@ private fun ConsoleAppTile(
             .minimumInteractiveComponentSize()
             .onGloballyPositioned { coords ->
                 val rect = coords.boundsInRoot()
-                boundsHolder.bounds = LaunchSourceBounds(
+                val bounds = LaunchSourceBounds(
                     sourceView = rootView,
                     startX = rect.left.roundToInt(),
                     startY = rect.top.roundToInt(),
                     width = rect.width.roundToInt().coerceAtLeast(1),
                     height = rect.height.roundToInt().coerceAtLeast(1)
                 )
+                boundsHolder.bounds = bounds
+                if (isFocused) {
+                    onFocusedBoundsChanged(bounds)
+                }
             }
             .clip(RoundedCornerShape(outerRadius))
             .drawWithContent {
@@ -596,8 +789,11 @@ private fun ConsoleAppTile(
                     drawRect(brush = sheenBrush)
                 }
             }
+            .consoleTouchSheen(interactionSource)
             .focusProperties { canFocus = false }
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = { onClick(boundsHolder.bounds) },
                 onLongClick = onLongClick
             )
@@ -607,8 +803,6 @@ private fun ConsoleAppTile(
         Box(
             modifier = Modifier.graphicsLayer {
                 alpha = contentFade
-                scaleX = iconScale
-                scaleY = iconScale
             },
             contentAlignment = Alignment.Center
         ) {
@@ -617,7 +811,7 @@ private fun ConsoleAppTile(
                 contentDescription = app.label,
                 getCachedIcon = getCachedIcon,
                 loadIcon = loadIcon,
-                iconSize = animatedSize * (if (isFocused) 0.74f else 0.66f)
+                iconSize = animatedSize * 0.72f
             )
         }
 
@@ -626,7 +820,7 @@ private fun ConsoleAppTile(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(4.dp)
-                    .size(if (isFocused) 16.dp else 13.dp)
+                    .size(14.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.24f))
                     .border(0.75.dp, Color.White.copy(alpha = 0.45f), CircleShape),
@@ -636,7 +830,7 @@ private fun ConsoleAppTile(
                     imageVector = Icons.Rounded.PushPin,
                     contentDescription = stringResource(R.string.pinned_badge),
                     tint = Color.White,
-                    modifier = Modifier.size(if (isFocused) 9.dp else 8.dp)
+                    modifier = Modifier.size(8.dp)
                 )
             }
         }
@@ -646,23 +840,21 @@ private fun ConsoleAppTile(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConsoleActionEndTile(
-    icon: ImageVector,
-    contentDescription: String,
     focusedTileSize: Dp,
     unfocusedTileSize: Dp,
     isFocused: Boolean,
     isShelfActive: Boolean,
     highlighted: Boolean,
     borderAngleState: State<Float>,
-    onClick: () -> Unit,
+    onClick: (LaunchSourceBounds?) -> Unit,
     modifier: Modifier = Modifier,
-    forcedAnimatedSize: Dp? = null
+    forcedAnimatedSize: Dp? = null,
+    iconContent: @Composable (tint: Color, iconSize: Dp) -> Unit
 ) {
-    val ownAnimatedSize by animateDpAsState(
-        targetValue = if (isFocused) focusedTileSize else unfocusedTileSize,
-        animationSpec = tween(durationMillis = 280, easing = Ps5EaseOut),
-        label = "ps5ActionTileSize"
-    )
+    val rootView = LocalView.current
+    val boundsHolder = remember { LaunchBoundsHolder() }
+    val (interactionSource, _) = rememberConsoleFocusInteraction()
+    val ownAnimatedSize = if (isFocused) focusedTileSize else unfocusedTileSize
     val animatedSize = forcedAnimatedSize ?: ownAnimatedSize
     val ringAlpha by animateFloatAsState(
         targetValue = when {
@@ -670,12 +862,12 @@ private fun ConsoleActionEndTile(
             isFocused -> 0.58f
             else -> 0f
         },
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "ps5ActionRingAlpha"
     )
     val contentFade by animateFloatAsState(
         targetValue = if (isFocused || highlighted) 1f else 0.78f,
-        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
         label = "ps5ActionContentFade"
     )
 
@@ -702,6 +894,16 @@ private fun ConsoleActionEndTile(
         modifier = modifier
             .size(animatedSize)
             .minimumInteractiveComponentSize()
+            .onGloballyPositioned { coords ->
+                val rect = coords.boundsInRoot()
+                boundsHolder.bounds = LaunchSourceBounds(
+                    sourceView = rootView,
+                    startX = rect.left.roundToInt(),
+                    startY = rect.top.roundToInt(),
+                    width = rect.width.roundToInt().coerceAtLeast(1),
+                    height = rect.height.roundToInt().coerceAtLeast(1)
+                )
+            }
             .clip(RoundedCornerShape(outerRadius))
             .drawWithContent {
                 drawContent()
@@ -756,16 +958,62 @@ private fun ConsoleActionEndTile(
                     drawRect(brush = sheenBrush)
                 }
             }
+            .consoleTouchSheen(interactionSource)
             .focusProperties { canFocus = false }
-            .combinedClickable(onClick = onClick),
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = { onClick(boundsHolder.bounds) }
+            ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = (if (isFocused || highlighted) Color.White else ConsoleTextPrimary).copy(alpha = contentFade),
-            modifier = Modifier.size(animatedSize * 0.44f)
-        )
+        val iconTint = (if (isFocused || highlighted) Color.White else ConsoleTextPrimary).copy(alpha = contentFade)
+        iconContent(iconTint, animatedSize * 0.44f)
+    }
+}
+
+/** Simple PlayStation-style white line shopping bag icon for Store tile. */
+@Composable
+private fun PlayStationBagIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokePx = (minOf(w, h) * 0.085f).coerceAtLeast(1.8.dp.toPx())
+        val stroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        val bodyPath = Path().apply {
+            val topY = h * 0.34f
+            val bottomY = h * 0.88f
+            val topLeftX = w * 0.22f
+            val topRightX = w * 0.78f
+            val bottomLeftX = w * 0.16f
+            val bottomRightX = w * 0.84f
+            val r = w * 0.08f
+
+            moveTo(topLeftX, topY)
+            lineTo(topRightX, topY)
+            lineTo(bottomRightX - r * 0.3f, bottomY - r)
+            quadraticTo(bottomRightX, bottomY, bottomRightX - r, bottomY)
+            lineTo(bottomLeftX + r, bottomY)
+            quadraticTo(bottomLeftX, bottomY, bottomLeftX + r * 0.3f, bottomY - r)
+            close()
+        }
+        drawPath(path = bodyPath, color = tint, style = stroke)
+
+        val handlePath = Path().apply {
+            moveTo(w * 0.36f, h * 0.39f)
+            lineTo(w * 0.36f, h * 0.25f)
+            cubicTo(
+                w * 0.36f, h * 0.10f,
+                w * 0.64f, h * 0.10f,
+                w * 0.64f, h * 0.25f
+            )
+            lineTo(w * 0.64f, h * 0.39f)
+        }
+        drawPath(path = handlePath, color = tint, style = stroke)
     }
 }
 
@@ -789,7 +1037,7 @@ fun AppIconImage(
         Image(
             bitmap = iconBitmap!!,
             contentDescription = contentDescription,
-            contentScale = ContentScale.Fit,
+            contentScale = ContentScale.Crop,
             modifier = modifier
                 .size(iconSize)
                 .clip(RoundedCornerShape(12.dp))
@@ -808,49 +1056,6 @@ fun AppIconImage(
                 tint = ConsoleTextSecondary,
                 modifier = Modifier.size(iconSize * 0.55f)
             )
-        }
-    }
-}
-
-private suspend fun smoothGlideToIndex(
-    listState: LazyListState,
-    targetIndex: Int,
-    durationNanos: Long
-) {
-    val initialItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-    if (initialItem == null) {
-        listState.animateScrollToItem(index = targetIndex, scrollOffset = 0)
-        return
-    }
-
-    val startOffset = initialItem.offset.toFloat()
-    listState.scroll {
-        var startFrameNanos = -1L
-        while (true) {
-            val finished = withFrameNanos { frameNanos ->
-                if (startFrameNanos < 0L) {
-                    startFrameNanos = frameNanos
-                }
-                val fraction = ((frameNanos - startFrameNanos).toFloat() / durationNanos).coerceIn(0f, 1f)
-                val eased = Ps5EaseOut.transform(fraction)
-                val desiredOffset = startOffset * (1f - eased)
-                val currentItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-                if (currentItem != null) {
-                    val delta = currentItem.offset.toFloat() - desiredOffset
-                    if (abs(delta) > 0.35f) {
-                        scrollBy(delta)
-                    }
-                }
-                fraction >= 1f
-            }
-            if (finished) break
-        }
-
-        // Wait one frame after glide ends so any simultaneous tile resize settles to pixel 0 lock
-        withFrameNanos { }
-        val finalItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-        if (finalItem != null && abs(finalItem.offset) > 1) {
-            scrollBy(finalItem.offset.toFloat())
         }
     }
 }

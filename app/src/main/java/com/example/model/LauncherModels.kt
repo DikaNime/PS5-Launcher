@@ -59,7 +59,8 @@ data class InstalledApp(
     val isPinned: Boolean = false,
     val isHidden: Boolean = false,
     val lastLaunchedAt: Long = 0L,
-    val isSystemApp: Boolean = false
+    val isSystemApp: Boolean = false,
+    val subtitle: String = ""
 )
 
 @Immutable
@@ -78,7 +79,7 @@ data class LauncherSettings(
     val backdropStyle: BackdropStyle = BackdropStyle.PURE_OBSIDIAN,
     val customWallpaperUri: String? = null,
     val particlesEnabled: Boolean = true,
-    val dynamicAccentGlow: Boolean = true,
+    val dynamicAccentGlow: Boolean = false,
     val showAppNamesOnShelf: Boolean = true,
     val ps5SoundEnabled: Boolean = true,
     val soundVolume: Float = 1.0f,
@@ -89,7 +90,7 @@ data class LauncherSettings(
 sealed interface LauncherOverlay {
     data object None : LauncherOverlay
     data object AddToMenu : LauncherOverlay
-    data object Library : LauncherOverlay
+    data class Library(val startWithSearch: Boolean = false) : LauncherOverlay
     data object Settings : LauncherOverlay
     data class AppOptions(val app: InstalledApp) : LauncherOverlay
 }

@@ -2,9 +2,6 @@ package com.example.ui.overlays
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -75,6 +72,7 @@ import com.example.model.InstalledApp
 import com.example.model.LaunchBoundsHolder
 import com.example.model.LaunchSourceBounds
 import com.example.ui.components.AppIconImage
+import com.example.ui.components.consoleTouchSheen
 import com.example.ui.components.rememberConsoleFocusInteraction
 import com.example.ui.theme.ConsoleObsidian
 import com.example.ui.theme.ConsoleTextPrimary
@@ -109,16 +107,8 @@ fun AppOptionsSheet(
         }
     }
 
-    val panelCorner by animateDpAsState(
-        targetValue = if (isFullScreenMenu) 0.dp else 24.dp,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "appMenuCorner"
-    )
-    val outerPadding by animateDpAsState(
-        targetValue = if (isFullScreenMenu) 0.dp else 20.dp,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "appMenuPadding"
-    )
+    val panelCorner = if (isFullScreenMenu) 0.dp else 24.dp
+    val outerPadding = if (isFullScreenMenu) 0.dp else 20.dp
 
     BoxWithConstraints(
         modifier = Modifier
@@ -167,7 +157,6 @@ fun AppOptionsSheet(
 
         Box(
             modifier = panelModifier
-                .animateContentSize(animationSpec = tween(240, easing = FastOutSlowInEasing))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -261,6 +250,7 @@ fun AppOptionsSheet(
                 // Primary launch pill
                 val rootView = LocalView.current
                 val launchBoundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
+                val (launchSource, _) = rememberConsoleFocusInteraction()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -277,7 +267,11 @@ fun AppOptionsSheet(
                         }
                         .clip(RoundedCornerShape(50))
                         .background(Color.White)
-                        .clickable {
+                        .consoleTouchSheen(launchSource)
+                        .clickable(
+                            interactionSource = launchSource,
+                            indication = LocalIndication.current
+                        ) {
                             onLaunchApp(launchBoundsHolder.bounds)
                             onDismiss()
                         }
@@ -309,124 +303,129 @@ fun AppOptionsSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SimpleOptionTile(
-                        icon = if (app.isInActiveMenu) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.AddCircleOutline,
-                        label = if (app.isInActiveMenu) "Hapus dari $activeMenuTitle" else "Ke $activeMenuTitle",
-                        onClick = {
-                            onToggleInMenu()
-                            onDismiss()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("app_menu_toggle_shelf")
-                    )
-
-                    SimpleOptionTile(
-                        icon = Icons.Rounded.PushPin,
-                        label = stringResource(if (app.isPinned) R.string.unpin_short else R.string.pin_short),
-                        active = app.isPinned,
-                        onClick = {
-                            onTogglePin()
-                            onDismiss()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("app_menu_toggle_pin")
-                    )
-                }
-
-                // Single Compact 3-Segment Category Picker
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.category_label),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = ConsoleTextSecondary
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        val categories = listOf(
-                            Triple(AppCategory.GAME, stringResource(R.string.category_game), Icons.Rounded.SportsEsports),
-                            Triple(AppCategory.MEDIA, stringResource(R.string.category_media), Icons.Rounded.Theaters),
-                            Triple(AppCategory.UTILITY, stringResource(R.string.category_utility), Icons.Rounded.Apps)
+                        SimpleOptionTile(
+                            icon = if (app.isInActiveMenu) Icons.Rounded.RemoveCircleOutline else Icons.Rounded.AddCircleOutline,
+                            label = if (app.isInActiveMenu) "Hapus dari $activeMenuTitle" else "Ke $activeMenuTitle",
+                            onClick = {
+                                onToggleInMenu()
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("app_menu_toggle_shelf")
                         )
-                        categories.forEach { (category, label, icon) ->
-                            val isSelected = selectedCategory == category
-                            val bg by animateColorAsState(
-                                targetValue = if (isSelected) Color.White else Color.Transparent,
-                                animationSpec = tween(160),
-                                label = "catSegBg"
+
+                        SimpleOptionTile(
+                            icon = Icons.Rounded.PushPin,
+                            label = stringResource(if (app.isPinned) R.string.unpin_short else R.string.pin_short),
+                            active = app.isPinned,
+                            onClick = {
+                                onTogglePin()
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("app_menu_toggle_pin")
+                        )
+                    }
+
+                    // Single Compact 3-Segment Category Picker
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.category_label),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = ConsoleTextSecondary
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
+                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val categories = listOf(
+                                Triple(AppCategory.GAME, stringResource(R.string.category_game), Icons.Rounded.SportsEsports),
+                                Triple(AppCategory.MEDIA, stringResource(R.string.category_media), Icons.Rounded.Theaters),
+                                Triple(AppCategory.UTILITY, stringResource(R.string.category_utility), Icons.Rounded.Apps)
                             )
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(bg)
-                                    .clickable {
-                                        selectedCategory = category
-                                        onSetCategory(category)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 8.dp)
-                                    .testTag("app_menu_cat_${category.name.lowercase()}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = if (isSelected) ConsoleObsidian else ConsoleTextSecondary,
-                                    modifier = Modifier.size(15.dp)
+                            categories.forEach { (category, label, icon) ->
+                                val isSelected = selectedCategory == category
+                                val bg by animateColorAsState(
+                                    targetValue = if (isSelected) Color.White else Color.Transparent,
+                                    animationSpec = tween(160),
+                                    label = "catSegBg"
                                 )
-                                Spacer(modifier = Modifier.size(5.dp))
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = if (isSelected) ConsoleObsidian else ConsoleTextPrimary,
-                                    maxLines = 1
-                                )
+                                val (catSource, _) = rememberConsoleFocusInteraction()
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(bg)
+                                        .consoleTouchSheen(catSource)
+                                        .clickable(
+                                            interactionSource = catSource,
+                                            indication = LocalIndication.current
+                                        ) {
+                                            selectedCategory = category
+                                            onSetCategory(category)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                                        .testTag("app_menu_cat_${category.name.lowercase()}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = if (isSelected) ConsoleObsidian else ConsoleTextSecondary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.size(5.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (isSelected) ConsoleObsidian else ConsoleTextPrimary,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                // Bottom 2-column Utility Actions
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SimpleOptionTile(
-                        icon = if (app.isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                        label = stringResource(if (app.isHidden) R.string.unhide_short else R.string.hide_short),
-                        onClick = {
-                            onToggleHide()
-                            onDismiss()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("app_menu_toggle_hide")
-                    )
+                    // Bottom 2-column Utility Actions
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SimpleOptionTile(
+                            icon = if (app.isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                            label = stringResource(if (app.isHidden) R.string.unhide_short else R.string.hide_short),
+                            onClick = {
+                                onToggleHide()
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("app_menu_toggle_hide")
+                        )
 
-                    SimpleOptionTile(
-                        icon = Icons.Rounded.Info,
-                        label = stringResource(R.string.app_info),
-                        onClick = {
-                            onOpenAppInfo()
-                            onDismiss()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("app_menu_info")
-                    )
-                }
+                        SimpleOptionTile(
+                            icon = Icons.Rounded.Info,
+                            label = stringResource(R.string.app_info),
+                            onClick = {
+                                onOpenAppInfo()
+                                onDismiss()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("app_menu_info")
+                        )
+                    }
             }
         }
     }
@@ -440,6 +439,7 @@ private fun MenuHeaderCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val (circleSource, _) = rememberConsoleFocusInteraction()
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -453,7 +453,12 @@ private fun MenuHeaderCircleButton(
                 color = if (highlighted) Color.White else Color.White.copy(alpha = 0.18f),
                 shape = CircleShape
             )
-            .clickable(onClick = onClick),
+            .consoleTouchSheen(circleSource)
+            .clickable(
+                interactionSource = circleSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -494,6 +499,7 @@ private fun SimpleOptionTile(
                 },
                 shape = RoundedCornerShape(14.dp)
             )
+            .consoleTouchSheen(focusSource)
             .clickable(
                 interactionSource = focusSource,
                 indication = LocalIndication.current,

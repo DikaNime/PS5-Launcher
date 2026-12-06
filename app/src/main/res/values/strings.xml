@@ -1,12 +1,15 @@
 <resources>
     <string name="app_name">PS5 Launcher</string>
-    <string name="tab_games">Game</string>
-    <string name="tab_media">Media</string>
+    <string name="tab_games">Beranda</string>
+    <string name="tab_media">Games</string>
     <string name="tab_all">Semua</string>
     <string name="action_launch_game">Mainkan</string>
     <string name="action_launch_app">Buka Aplikasi</string>
     <string name="action_launch_app_short">Buka</string>
     <string name="action_options">Opsi</string>
+    <string name="action_store">Toko</string>
+    <string name="action_open_store">Buka Toko</string>
+    <string name="cd_store">Buka Toko</string>
     <string name="action_library">Pustaka Aplikasi</string>
     <string name="action_search">Cari Aplikasi</string>
     <string name="action_settings">Pengaturan</string>
@@ -66,8 +69,6 @@
     <string name="setup_set_default_button">Tetapkan Default</string>
     <string name="setup_skip_button">Skip</string>
     <string name="add_manual_menu">Tambah Menu Baru</string>
-    <string name="hold_for_settings_hint">Sentuh &amp; tahan layar beberapa detik untuk Pengaturan</string>
-    <string name="hold_progress_label">Menahan untuk Pengaturan…</string>
     <string name="controller_hint_bar">D-Pad/Stik: Pilih • A: Buka • X: Opsi • Y: Pustaka • L1/R1: Menu • Start: Pengaturan</string>
     <string name="launching_game_label">Memulai Game…</string>
     <string name="launching_app_label">Membuka Aplikasi…</string>
@@ -77,8 +78,8 @@
     <string name="settings_cat_backdrop">Tema &amp; Wallpaper</string>
     <string name="settings_cat_system">Sistem &amp; Dukungan</string>
     <string name="library_count_suffix">aplikasi tersedia</string>
-    <string name="particles_title">Efek Partikel dan Wave Line</string>
-    <string name="particles_subtitle">Garis gelombang dan partikel cahaya halus di layar utama</string>
+    <string name="particles_title">Efek Partikel Cahaya</string>
+    <string name="particles_subtitle">Partikel cahaya lembut bergerak acak di layar utama</string>
     <string name="cd_toggle_menu_fullscreen">Perluas ke layar penuh</string>
     <string name="menu_fullscreen_expand">Layar Penuh</string>
     <string name="menu_fullscreen_collapse">Mode Ringkas</string>

@@ -16,11 +16,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyListState
@@ -64,11 +61,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.BackdropStyle
 import com.example.model.ConsoleMenu
+import com.example.model.LaunchBoundsHolder
 import com.example.model.LauncherOverlay
 import com.example.model.LauncherUiState
 import com.example.model.OrientationMode
@@ -90,6 +87,7 @@ import com.example.ui.components.ConsoleTopBar
 import com.example.ui.components.HomeFocusZone
 import com.example.ui.components.ShelfActionTile
 import com.example.ui.components.rememberIsControllerConnected
+import com.example.ui.components.rememberPs5ShelfLockCoordinator
 import com.example.ui.overlays.AddManualMenuDialog
 import com.example.ui.overlays.AddToHomeOverlay
 import com.example.ui.overlays.AppOptionsSheet
@@ -100,13 +98,7 @@ import com.example.ui.overlays.EditManualMenuDialog
 import com.example.ui.theme.ConsoleError
 import com.example.ui.theme.ConsoleIceCyan
 import com.example.ui.theme.ConsoleObsidian
-import com.example.ui.theme.ConsoleSurfaceElevated
-import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-
-private const val HOLD_TO_SETTINGS_MS = 1100L
 
 @Composable
 fun HorizonHomeScreen(
@@ -121,11 +113,11 @@ fun HorizonHomeScreen(
 
     var showAddMenuDialog by remember { mutableStateOf(false) }
     var editingMenu by remember { mutableStateOf<ConsoleMenu?>(null) }
-    var holdProgress by remember { mutableFloatStateOf(0f) }
     var focusedActionTile by remember { mutableStateOf<ShelfActionTile?>(null) }
     var homeFocusZone by remember { mutableStateOf(HomeFocusZone.SHELF) }
     var shouldPlayHomeReveal by remember { mutableStateOf(false) }
     var suppressOverlayExit by remember { mutableStateOf(false) }
+    val focusedAppBoundsHolder = remember { LaunchBoundsHolder() }
 
     val settingsFocusRequester = remember { FocusRequester() }
     val heroFocusRequester = remember { FocusRequester() }
@@ -133,8 +125,6 @@ fun HorizonHomeScreen(
     val isControllerConnected = rememberIsControllerConnected()
 
     val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val defaultLauncherChooser = rememberLauncherForActivityResult(
@@ -288,7 +278,7 @@ fun HorizonHomeScreen(
                         return@onPreviewKeyEvent true
                     }
                     Key.ButtonY -> {
-                        viewModel.openOverlay(LauncherOverlay.Library)
+                        viewModel.openOverlay(LauncherOverlay.Library())
                         return@onPreviewKeyEvent true
                     }
                     Key.ButtonStart, Key.Menu -> {
@@ -312,6 +302,10 @@ fun HorizonHomeScreen(
                             Key.DirectionLeft -> {
                                 when (focusedActionTile) {
                                     ShelfActionTile.LIBRARY -> {
+                                        focusedActionTile = ShelfActionTile.STORE
+                                        viewModel.playNavSound()
+                                    }
+                                    ShelfActionTile.STORE -> {
                                         focusedActionTile = ShelfActionTile.ADD_APP
                                         viewModel.playNavSound()
                                     }
@@ -334,6 +328,10 @@ fun HorizonHomeScreen(
                                         }
                                     }
                                     ShelfActionTile.ADD_APP -> {
+                                        focusedActionTile = ShelfActionTile.STORE
+                                        viewModel.playNavSound()
+                                    }
+                                    ShelfActionTile.STORE -> {
                                         focusedActionTile = ShelfActionTile.LIBRARY
                                         viewModel.playNavSound()
                                     }
@@ -343,12 +341,13 @@ fun HorizonHomeScreen(
                             }
                             Key.ButtonA, Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
                                 when (focusedActionTile) {
+                                    ShelfActionTile.STORE -> viewModel.openPlayStore(context as? Activity)
                                     ShelfActionTile.ADD_APP -> viewModel.openOverlay(LauncherOverlay.AddToMenu)
-                                    ShelfActionTile.LIBRARY -> viewModel.openOverlay(LauncherOverlay.Library)
+                                    ShelfActionTile.LIBRARY -> viewModel.openOverlay(LauncherOverlay.Library())
                                     null -> {
                                         val app = currentReady.focusedApp
                                         if (app != null) {
-                                            viewModel.launchApp(app, context as? Activity)
+                                            viewModel.launchApp(app, context as? Activity, focusedAppBoundsHolder.bounds)
                                         } else {
                                             viewModel.openOverlay(LauncherOverlay.AddToMenu)
                                         }
@@ -465,25 +464,23 @@ fun HorizonHomeScreen(
 
                     LaunchedEffect(shouldPlayHomeReveal) {
                         if (shouldPlayHomeReveal) {
-                            homeAlpha.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+                            homeAlpha.animateTo(1f, tween(150, easing = FastOutSlowInEasing))
                         }
                     }
 
                     val shelfListState = remember(state.activeMenu.id) { LazyListState() }
-                    val shelfFlingBehavior = rememberSnapFlingBehavior(
-                        lazyListState = shelfListState,
-                        snapPosition = SnapPosition.Start
-                    )
+                    val shelfLockCoordinator = rememberPs5ShelfLockCoordinator(shelfListState)
                     val externalShelfInteractionSource = remember { MutableInteractionSource() }
                     val layoutDirection = LocalLayoutDirection.current
 
-                    // Main PS5 Dashboard Stage — swipe horizontally anywhere to glide shelf, or hold open space for Settings
+                    // Main PS5 Dashboard Stage — swipe horizontally anywhere to glide shelf, or double-tap to open selected app
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
                                 alpha = homeAlpha.value
                             }
+                            .nestedScroll(shelfLockCoordinator.nestedScrollConnection)
                             .scrollable(
                                 state = shelfListState,
                                 orientation = Orientation.Horizontal,
@@ -493,52 +490,34 @@ fun HorizonHomeScreen(
                                     orientation = Orientation.Horizontal,
                                     reverseScrolling = false
                                 ),
-                                flingBehavior = shelfFlingBehavior,
+                                flingBehavior = shelfLockCoordinator.flingBehavior,
                                 interactionSource = externalShelfInteractionSource
                             )
-                            .pointerInput(activeOverlay) {
-                                if (activeOverlay !is LauncherOverlay.None) return@pointerInput
-                                val touchSlop = viewConfiguration.touchSlop
-                                awaitEachGesture {
-                                    val down = awaitFirstDown(requireUnconsumed = true)
-                                    homeFocusZone = HomeFocusZone.SHELF
-                                    val startPos = down.position
-                                    var active = true
-                                    val holdJob = coroutineScope.launch {
-                                        val startTime = System.currentTimeMillis()
-                                        delay(160L)
-                                        while (active) {
-                                            val elapsed = System.currentTimeMillis() - startTime
-                                            val fraction = (elapsed.toFloat() / HOLD_TO_SETTINGS_MS).coerceIn(0f, 1f)
-                                            holdProgress = fraction
-                                            if (fraction >= 1f) {
-                                                active = false
-                                                holdProgress = 0f
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                viewModel.openOverlay(LauncherOverlay.Settings)
-                                                break
-                                            }
-                                            delay(16L)
-                                        }
-                                    }
-
-                                    try {
-                                        while (active) {
-                                            val event = awaitPointerEvent(PointerEventPass.Main)
-                                            val change = event.changes.firstOrNull { it.id == down.id }
-                                            if (change == null || !change.pressed) {
-                                                break
-                                            }
-                                            if ((change.position - startPos).getDistance() > touchSlop) {
-                                                break
-                                            }
-                                        }
-                                    } finally {
-                                        active = false
-                                        holdJob.cancel()
-                                        holdProgress = 0f
-                                    }
+                            .pointerInput(activeOverlay, showAddMenuDialog, editingMenu, state.focusedApp?.packageName, focusedActionTile) {
+                                if (activeOverlay !is LauncherOverlay.None || showAddMenuDialog || editingMenu != null) {
+                                    return@pointerInput
                                 }
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        when (focusedActionTile) {
+                                            ShelfActionTile.ADD_APP -> viewModel.openOverlay(LauncherOverlay.AddToMenu)
+                                            ShelfActionTile.STORE -> viewModel.openPlayStore(context as? Activity)
+                                            ShelfActionTile.LIBRARY -> viewModel.openOverlay(LauncherOverlay.Library())
+                                            null -> {
+                                                val targetApp = state.focusedApp
+                                                if (targetApp != null) {
+                                                    viewModel.launchApp(
+                                                        targetApp,
+                                                        context as? Activity,
+                                                        focusedAppBoundsHolder.bounds
+                                                    )
+                                                } else {
+                                                    viewModel.openOverlay(LauncherOverlay.AddToMenu)
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
                             }
                     ) {
                         Column(
@@ -572,6 +551,7 @@ fun HorizonHomeScreen(
                                         viewModel.playConfirmSound()
                                         showAddMenuDialog = true
                                     },
+                                    onOpenSearch = { viewModel.openOverlay(LauncherOverlay.Library(startWithSearch = true)) },
                                     onOpenSettings = { viewModel.openOverlay(LauncherOverlay.Settings) }
                                 )
 
@@ -606,10 +586,12 @@ fun HorizonHomeScreen(
                                         viewModel.launchApp(app, context as? Activity, bounds)
                                     },
                                     onLongPressApp = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
+                                    onOpenPlayStore = { bounds -> viewModel.openPlayStore(context as? Activity, bounds) },
                                     onOpenAddToHome = { viewModel.openOverlay(LauncherOverlay.AddToMenu) },
-                                    onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library) },
+                                    onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library()) },
+                                    onFocusedAppBoundsChanged = { bounds -> focusedAppBoundsHolder.bounds = bounds },
                                     listState = shelfListState,
-                                    snapFlingBehavior = shelfFlingBehavior,
+                                    lockCoordinator = shelfLockCoordinator,
                                     externalScrollInteractionSource = externalShelfInteractionSource
                                 )
                             }
@@ -619,9 +601,9 @@ fun HorizonHomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 ConsoleHeroStage(
-                                    activeMenuTitle = state.activeMenu.title,
                                     focusedApp = state.focusedApp,
-                                    totalAppsCount = state.allApps.size,
+                                    focusedActionTile = focusedActionTile,
+                                    totalShelfAppsCount = state.shelfApps.size,
                                     telemetry = state.telemetry,
                                     isCompactHeight = isCompactHeight,
                                     heroFocusRequester = heroFocusRequester,
@@ -632,8 +614,9 @@ fun HorizonHomeScreen(
                                     },
                                     onOpenOptions = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
                                     onSetDefaultLauncher = launchDefaultChooser,
+                                    onOpenPlayStore = { bounds -> viewModel.openPlayStore(context as? Activity, bounds) },
                                     onOpenAddToHome = { viewModel.openOverlay(LauncherOverlay.AddToMenu) },
-                                    onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library) }
+                                    onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library()) }
                                 )
 
                                 if (isControllerConnected) {
@@ -665,64 +648,45 @@ fun HorizonHomeScreen(
                                 }
                             }
                         }
-
-                        // Visual feedback pill when touching and holding the page to open Settings
-                        AnimatedVisibility(
-                            visible = holdProgress > 0.05f,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .padding(horizontal = 20.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(ConsoleSurfaceElevated.copy(alpha = 0.92f))
-                                    .border(1.dp, ConsoleIceCyan.copy(alpha = 0.65f), RoundedCornerShape(50))
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                CircularProgressIndicator(
-                                    progress = { holdProgress },
-                                    color = ConsoleIceCyan,
-                                    trackColor = Color.White.copy(alpha = 0.16f),
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.hold_progress_label),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ConsoleTextPrimary
-                                )
-                            }
-                        }
                     }
 
-                    // Dialogs for creating & managing manual top menus
-                    if (showAddMenuDialog) {
+                    // Fade in / out dialogs for creating & managing manual top menus
+                    AnimatedVisibility(
+                        visible = showAddMenuDialog,
+                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+                    ) {
                         AddManualMenuDialog(
                             onConfirm = viewModel::addCustomMenu,
                             onDismiss = { showAddMenuDialog = false }
                         )
                     }
 
-                    val menuToEdit = editingMenu
-                    if (menuToEdit != null) {
-                        EditManualMenuDialog(
-                            menu = menuToEdit,
-                            onRename = { newTitle -> viewModel.renameCustomMenu(menuToEdit.id, newTitle) },
-                            onDelete = { viewModel.deleteCustomMenu(menuToEdit.id) },
-                            onDismiss = { editingMenu = null }
-                        )
+                    var lastMenuToEdit by remember { mutableStateOf<ConsoleMenu?>(null) }
+                    if (editingMenu != null) {
+                        lastMenuToEdit = editingMenu
+                    }
+                    AnimatedVisibility(
+                        visible = editingMenu != null,
+                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+                    ) {
+                        val targetMenu = editingMenu ?: lastMenuToEdit
+                        if (targetMenu != null) {
+                            EditManualMenuDialog(
+                                menu = targetMenu,
+                                onRename = { newTitle -> viewModel.renameCustomMenu(targetMenu.id, newTitle) },
+                                onDelete = { viewModel.deleteCustomMenu(targetMenu.id) },
+                                onDismiss = { editingMenu = null }
+                            )
+                        }
                     }
 
-                    // Crisp 140ms opacity-only Overlays (no slide/scale, and zero exit veil on external app launch)
+                    // Smooth opacity fade in / out for all floating Windows (zero exit veil on external app launch)
                     AnimatedVisibility(
                         visible = activeOverlay is LauncherOverlay.AddToMenu,
-                        enter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
-                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(140, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(160, easing = FastOutSlowInEasing))
                     ) {
                         AddToHomeOverlay(
                             activeMenuTitle = state.activeMenu.title,
@@ -734,15 +698,21 @@ fun HorizonHomeScreen(
                         )
                     }
 
+                    val libraryOverlay = activeOverlay as? LauncherOverlay.Library
+                    var lastLibraryStartWithSearch by remember { mutableStateOf(false) }
+                    if (libraryOverlay != null) {
+                        lastLibraryStartWithSearch = libraryOverlay.startWithSearch
+                    }
                     AnimatedVisibility(
-                        visible = activeOverlay is LauncherOverlay.Library,
-                        enter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
-                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(140, easing = FastOutSlowInEasing))
+                        visible = libraryOverlay != null,
+                        enter = fadeIn(tween(160, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(150, easing = FastOutSlowInEasing))
                     ) {
                         ConsoleLibraryOverlay(
                             allApps = state.allApps,
                             filter = libraryFilter,
                             searchQuery = librarySearchQuery,
+                            startWithSearch = libraryOverlay?.startWithSearch ?: lastLibraryStartWithSearch,
                             getCachedIcon = viewModel::getCachedIcon,
                             loadIcon = viewModel::loadIcon,
                             onSelectFilter = viewModel::selectLibraryFilter,
@@ -759,8 +729,8 @@ fun HorizonHomeScreen(
 
                     AnimatedVisibility(
                         visible = activeOverlay is LauncherOverlay.Settings,
-                        enter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
-                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(140, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(160, easing = FastOutSlowInEasing))
                     ) {
                         ConsoleSettingsOverlay(
                             settings = state.settings,
@@ -788,8 +758,8 @@ fun HorizonHomeScreen(
                     val activeOptionsApp = optionsOverlay?.app ?: lastOptionsApp
                     AnimatedVisibility(
                         visible = optionsOverlay != null,
-                        enter = fadeIn(tween(140, easing = FastOutSlowInEasing)),
-                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(140, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(150, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(150, easing = FastOutSlowInEasing))
                     ) {
                         if (activeOptionsApp != null) {
                             val liveApp = state.allApps.firstOrNull { it.packageName == activeOptionsApp.packageName }

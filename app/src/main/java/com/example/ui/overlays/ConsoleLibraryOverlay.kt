@@ -3,11 +3,10 @@ package com.example.ui.overlays
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -15,6 +14,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,9 +31,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,9 +87,8 @@ import com.example.model.LaunchBoundsHolder
 import com.example.model.LaunchSourceBounds
 import com.example.model.LibraryFilter
 import com.example.ui.components.AppIconImage
+import com.example.ui.components.consoleTouchSheen
 import com.example.ui.components.rememberConsoleFocusInteraction
-import com.example.ui.theme.ConsoleDeepNavy
-import com.example.ui.theme.ConsoleElectricBlue
 import com.example.ui.theme.ConsoleIceCyan
 import com.example.ui.theme.ConsoleObsidian
 import com.example.ui.theme.ConsoleSurfaceElevated
@@ -101,6 +101,7 @@ fun ConsoleLibraryOverlay(
     allApps: List<InstalledApp>,
     filter: LibraryFilter,
     searchQuery: String,
+    startWithSearch: Boolean = false,
     getCachedIcon: (String) -> ImageBitmap? = { null },
     loadIcon: suspend (String) -> ImageBitmap?,
     onSelectFilter: (LibraryFilter) -> Unit,
@@ -110,8 +111,16 @@ fun ConsoleLibraryOverlay(
     onUnhideApp: (InstalledApp) -> Unit,
     onClose: () -> Unit
 ) {
-    var searchExpanded by rememberSaveable { mutableStateOf(searchQuery.isNotEmpty()) }
+    var searchExpanded by rememberSaveable(startWithSearch) {
+        mutableStateOf(searchQuery.isNotEmpty() || startWithSearch)
+    }
     val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(startWithSearch) {
+        if (startWithSearch) {
+            searchExpanded = true
+        }
+    }
 
     LaunchedEffect(searchExpanded) {
         if (searchExpanded) {
@@ -137,111 +146,123 @@ fun ConsoleLibraryOverlay(
         )
     }
 
-    val filteredApps = remember(allApps, filter, searchQuery) {
+    val groupedApps = remember(allApps, filter, searchQuery) {
         val q = searchQuery.trim()
-        allApps.filter { app ->
-            val matchesCategory = when (filter) {
-                LibraryFilter.ALL -> !app.isHidden
-                LibraryFilter.GAMES -> !app.isHidden && app.category == AppCategory.GAME
-                LibraryFilter.MEDIA -> !app.isHidden && app.category == AppCategory.MEDIA
-                LibraryFilter.HIDDEN -> app.isHidden
+        allApps
+            .filter { app ->
+                val matchesCategory = when (filter) {
+                    LibraryFilter.ALL -> !app.isHidden
+                    LibraryFilter.GAMES -> !app.isHidden && app.category == AppCategory.GAME
+                    LibraryFilter.MEDIA -> !app.isHidden && app.category == AppCategory.MEDIA
+                    LibraryFilter.HIDDEN -> app.isHidden
+                }
+                matchesCategory && (q.isEmpty() || app.label.contains(q, ignoreCase = true))
             }
-            matchesCategory && (q.isEmpty() || app.label.contains(q, ignoreCase = true))
-        }
+            .sortedBy { it.label.lowercase() }
+            .groupBy { app ->
+                val first = app.label.trim().firstOrNull()?.uppercaseChar()
+                if (first != null && first in 'A'..'Z') first.toString() else "#"
+            }
+            .entries
+            .sortedWith(compareBy<Map.Entry<String, List<InstalledApp>>> { it.key == "#" }.thenBy { it.key })
     }
+    val totalFilteredCount = remember(groupedApps) { groupedApps.sumOf { it.value.size } }
 
+    // Floating Window Scrim
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xD80A0B0E),
-                        Color(0xEB050507)
-                    )
-                )
-            )
+            .background(Color.Black.copy(alpha = 0.56f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .displayCutoutPadding()
+            .imePadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClose
+            ),
+        contentAlignment = Alignment.Center
     ) {
+        // Floating Frosted Window
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .displayCutoutPadding()
-                .imePadding()
-                .padding(horizontal = 20.dp)
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .fillMaxHeight(0.88f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xF2151820),
+                            Color(0xF60B0C10)
+                        )
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(24.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            // Sleek PS5 Header
+            // Window Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 10.dp),
+                    .padding(bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(Color.White.copy(alpha = 0.12f))
-                            .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(12.dp)),
+                            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.GridView,
                             contentDescription = null,
                             tint = ConsoleIceCyan,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             text = stringResource(R.string.action_library),
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = ConsoleTextPrimary
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = ConsoleTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(ConsoleIceCyan)
-                            )
-                            Text(
-                                text = "${filteredApps.size} ${stringResource(R.string.library_count_suffix)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ConsoleTextSecondary
-                            )
-                        }
+                        Text(
+                            text = "$totalFilteredCount ${stringResource(R.string.library_count_suffix)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ConsoleTextSecondary,
+                            maxLines = 1
+                        )
                     }
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Compact small Search icon button
-                    IconButton(
-                        onClick = {
-                            if (searchExpanded) {
-                                onSearchQueryChange("")
-                                searchExpanded = false
-                            } else {
-                                searchExpanded = true
-                            }
-                        },
+                    val (searchToggleSource, _) = rememberConsoleFocusInteraction()
+                    Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(40.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(
                                 if (searchExpanded) Color.White.copy(alpha = 0.24f)
@@ -252,41 +273,60 @@ fun ConsoleLibraryOverlay(
                                 color = if (searchExpanded) Color.White else Color.White.copy(alpha = 0.18f),
                                 shape = CircleShape
                             )
-                            .testTag("library_search_toggle")
+                            .consoleTouchSheen(searchToggleSource)
+                            .clickable(
+                                interactionSource = searchToggleSource,
+                                indication = LocalIndication.current
+                            ) {
+                                if (searchExpanded) {
+                                    onSearchQueryChange("")
+                                    searchExpanded = false
+                                } else {
+                                    searchExpanded = true
+                                }
+                            }
+                            .testTag("library_search_toggle"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = stringResource(R.string.cd_search),
                             tint = ConsoleTextPrimary,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
-                    IconButton(
-                        onClick = onClose,
+                    val (closeSource, _) = rememberConsoleFocusInteraction()
+                    Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .size(40.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.10f))
                             .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                            .testTag("library_close_button")
+                            .consoleTouchSheen(closeSource)
+                            .clickable(
+                                interactionSource = closeSource,
+                                indication = LocalIndication.current,
+                                onClick = onClose
+                            )
+                            .testTag("library_close_button"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.cd_close),
                             tint = ConsoleTextPrimary,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
 
-            // Expands compact inline search field only when the small search button is tapped
             AnimatedVisibility(
                 visible = searchExpanded,
-                enter = fadeIn(tween(180)) + expandVertically(tween(200)),
-                exit = fadeOut(tween(140)) + shrinkVertically(tween(180))
+                enter = fadeIn(tween(150, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(150, easing = FastOutSlowInEasing))
             ) {
                 OutlinedTextField(
                     value = searchQuery,
@@ -323,7 +363,7 @@ fun ConsoleLibraryOverlay(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = ConsoleIceCyan,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
@@ -334,13 +374,13 @@ fun ConsoleLibraryOverlay(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 10.dp)
+                        .padding(bottom = 8.dp)
                         .focusRequester(searchFocusRequester)
                         .testTag("library_search_input")
                 )
             }
 
-            // Modern PS5 Frosted Category Pill Tabs
+            // Compact Category Pills
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -366,11 +406,11 @@ fun ConsoleLibraryOverlay(
                 }
             }
 
-            if (filteredApps.isEmpty()) {
+            if (groupedApps.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = 48.dp),
+                        .padding(bottom = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
@@ -379,7 +419,7 @@ fun ConsoleLibraryOverlay(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(52.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.08f))
                                 .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape),
@@ -389,7 +429,7 @@ fun ConsoleLibraryOverlay(
                                 imageVector = if (searchQuery.isNotBlank()) Icons.Rounded.Search else Icons.Rounded.Apps,
                                 contentDescription = null,
                                 tint = ConsoleIceCyan,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(24.dp)
                             )
                         }
                         Text(
@@ -405,28 +445,35 @@ fun ConsoleLibraryOverlay(
                     }
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 78.dp),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 36.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(
-                        items = filteredApps,
-                        key = { it.packageName },
-                        contentType = { "library_app" }
-                    ) { app ->
-                        LibraryAppGridItem(
-                            app = app,
-                            getCachedIcon = getCachedIcon,
-                            loadIcon = loadIcon,
-                            onClick = { bounds ->
-                                if (app.isHidden) onUnhideApp(app) else onLaunchApp(app, bounds)
-                            },
-                            onLongClick = { onLongPressApp(app) },
-                            modifier = Modifier.animateItem()
-                        )
+                    groupedApps.forEach { (letter, appsInGroup) ->
+                        item(key = "header_$letter", contentType = "alpha_header") {
+                            Text(
+                                text = letter,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = ConsoleIceCyan,
+                                modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 2.dp)
+                            )
+                        }
+                        items(
+                            items = appsInGroup,
+                            key = { it.packageName },
+                            contentType = { "library_app_row" }
+                        ) { app ->
+                            LibraryAppListItem(
+                                app = app,
+                                getCachedIcon = getCachedIcon,
+                                loadIcon = loadIcon,
+                                onClick = { bounds ->
+                                    if (app.isHidden) onUnhideApp(app) else onLaunchApp(app, bounds)
+                                },
+                                onLongClick = { onLongPressApp(app) }
+                            )
+                        }
                     }
                 }
             }
@@ -445,15 +492,16 @@ private fun LibraryCategoryPill(
 ) {
     val bgColor by animateColorAsState(
         targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.08f),
-        animationSpec = tween(180),
+        animationSpec = tween(160),
         label = "pillBg"
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) ConsoleObsidian else ConsoleTextSecondary,
-        animationSpec = tween(180),
+        animationSpec = tween(160),
         label = "pillFg"
     )
 
+    val (pillSource, _) = rememberConsoleFocusInteraction()
     Row(
         modifier = modifier
             .minimumInteractiveComponentSize()
@@ -464,20 +512,25 @@ private fun LibraryCategoryPill(
                 color = if (selected) Color.White else Color.White.copy(alpha = 0.14f),
                 shape = RoundedCornerShape(50)
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .consoleTouchSheen(pillSource)
+            .clickable(
+                interactionSource = pillSource,
+                indication = LocalIndication.current,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (selected) ConsoleObsidian else ConsoleIceCyan,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(14.dp)
         )
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge.copy(
+            style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
             ),
             color = contentColor
@@ -492,14 +545,14 @@ private fun LibraryCategoryPill(
                     if (selected) ConsoleObsidian.copy(alpha = 0.10f)
                     else Color.White.copy(alpha = 0.08f)
                 )
-                .padding(horizontal = 6.dp, vertical = 1.dp)
+                .padding(horizontal = 5.dp, vertical = 1.dp)
         )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryAppGridItem(
+private fun LibraryAppListItem(
     app: InstalledApp,
     getCachedIcon: (String) -> ImageBitmap?,
     loadIcon: suspend (String) -> ImageBitmap?,
@@ -511,9 +564,11 @@ private fun LibraryAppGridItem(
     val rootView = LocalView.current
     val boundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier
+            .fillMaxWidth()
             .minimumInteractiveComponentSize()
             .onGloballyPositioned { coords ->
                 val rect = coords.boundsInRoot()
@@ -525,40 +580,30 @@ private fun LibraryAppGridItem(
                     height = rect.height.roundToInt().coerceAtLeast(1)
                 )
             }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(
-                Brush.verticalGradient(
-                    colors = if (isFocused) {
-                        listOf(
-                            Color.White.copy(alpha = 0.22f),
-                            Color(0xBD121317)
-                        )
-                    } else {
-                        listOf(
-                            Color.White.copy(alpha = 0.08f),
-                            Color(0x9E0B0C0F)
-                        )
-                    }
-                )
+                if (isFocused) Color.White.copy(alpha = 0.18f)
+                else Color.White.copy(alpha = 0.06f)
             )
             .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) Color.White else Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(16.dp)
+                width = if (isFocused) 1.5.dp else 1.dp,
+                color = if (isFocused) Color.White else Color.White.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(14.dp)
             )
+            .consoleTouchSheen(focusSource)
             .combinedClickable(
                 interactionSource = focusSource,
                 indication = LocalIndication.current,
                 onClick = { onClick(boundsHolder.bounds) },
                 onLongClick = onLongClick
             )
-            .padding(horizontal = 6.dp, vertical = 9.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("library_app_${app.packageName}")
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .size(40.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(Color.White.copy(alpha = if (isFocused) 0.16f else 0.07f)),
             contentAlignment = Alignment.Center
         ) {
@@ -567,53 +612,33 @@ private fun LibraryAppGridItem(
                 contentDescription = app.label,
                 getCachedIcon = getCachedIcon,
                 loadIcon = loadIcon,
-                iconSize = 36.dp
+                iconSize = 32.dp
             )
-            if (app.isHidden) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.26f))
-                        .padding(3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Visibility,
-                        contentDescription = stringResource(R.string.unhide_app),
-                        tint = Color.White,
-                        modifier = Modifier.size(10.dp)
-                    )
-                }
-            } else if (app.isPinned) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.24f))
-                        .padding(3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PushPin,
-                        contentDescription = stringResource(R.string.pinned_badge),
-                        tint = Color.White,
-                        modifier = Modifier.size(9.dp)
-                    )
-                }
-            }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
 
         Text(
             text = app.label,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
             color = ConsoleTextPrimary,
-            maxLines = 2,
-            minLines = 2,
-            textAlign = TextAlign.Center,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
+
+        if (app.isHidden) {
+            Icon(
+                imageVector = Icons.Rounded.Visibility,
+                contentDescription = stringResource(R.string.unhide_app),
+                tint = ConsoleIceCyan,
+                modifier = Modifier.size(16.dp)
+            )
+        } else if (app.isPinned) {
+            Icon(
+                imageVector = Icons.Rounded.PushPin,
+                contentDescription = stringResource(R.string.pinned_badge),
+                tint = ConsoleIceCyan,
+                modifier = Modifier.size(15.dp)
+            )
+        }
     }
 }
