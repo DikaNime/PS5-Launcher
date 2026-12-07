@@ -319,12 +319,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _focusedPackage.value = null
     }
 
+    fun playLaunchSound() = soundEngine.playLaunch()
+
     fun launchApp(
         app: InstalledApp,
         callerActivity: Activity? = null,
-        launchSource: LaunchSourceBounds? = null
+        launchSource: LaunchSourceBounds? = null,
+        playSound: Boolean = true
     ) {
-        soundEngine.playLaunch()
+        if (playSound) {
+            soundEngine.playLaunch()
+        }
         _focusedPackage.value = app.packageName
         _activeOverlay.value = LauncherOverlay.None
         _librarySearchQuery.value = ""
@@ -337,9 +342,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun openPlayStore(
         callerActivity: Activity? = null,
-        launchSource: LaunchSourceBounds? = null
+        launchSource: LaunchSourceBounds? = null,
+        playSound: Boolean = true
     ) {
-        soundEngine.playLaunch()
+        if (playSound) {
+            soundEngine.playLaunch()
+        }
         _activeOverlay.value = LauncherOverlay.None
         repository.openPlayStore(callerActivity, launchSource)
     }

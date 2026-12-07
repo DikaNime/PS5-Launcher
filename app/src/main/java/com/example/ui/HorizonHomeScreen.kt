@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,10 +80,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.BackdropStyle
 import com.example.model.ConsoleMenu
+import com.example.model.InstalledApp
 import com.example.model.LaunchBoundsHolder
+import com.example.model.LaunchSourceBounds
 import com.example.model.LauncherOverlay
 import com.example.model.LauncherUiState
 import com.example.model.OrientationMode
+import com.example.ui.components.AppIconImage
 import com.example.ui.components.ConsoleBackdrop
 import com.example.ui.components.ConsoleCardRail
 import com.example.ui.components.ConsoleHeroStage
@@ -145,6 +149,67 @@ fun HorizonHomeScreen(
 
     var wasStoppedInBackground by remember { mutableStateOf(false) }
     var resumeTransitionTick by remember { mutableIntStateOf(0) }
+    var isLaunchingTransition by remember { mutableStateOf(false) }
+    var launchingAppPackage by remember { mutableStateOf<String?>(null) }
+
+    val launchZoomScale = remember { Animatable(1f) }
+    val launchFadeAlpha = remember { Animatable(1f) }
+    val iconLaunchZoom = remember { Animatable(0.84f) }
+    val iconLaunchAlpha = remember { Animatable(0f) }
+    val transitionScope = rememberCoroutineScope()
+
+    val triggerLaunchWithZoom: (InstalledApp?, LaunchSourceBounds?, Boolean) -> Unit = { app, bounds, isPlayStore ->
+        if (!isLaunchingTransition) {
+            isLaunchingTransition = true
+            launchingAppPackage = app?.packageName
+            viewModel.playLaunchSound()
+            transitionScope.launch {
+                try {
+                    launchZoomScale.snapTo(1f)
+                    launchFadeAlpha.snapTo(1f)
+                    iconLaunchZoom.snapTo(0.84f)
+                    iconLaunchAlpha.snapTo(0f)
+                    coroutineScope {
+                        launch {
+                            launchZoomScale.animateTo(1.16f, tween(230, easing = FastOutSlowInEasing))
+                        }
+                        launch {
+                            launchFadeAlpha.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
+                        }
+                        if (app != null) {
+                            launch {
+                                iconLaunchZoom.animateTo(1.58f, tween(230, easing = FastOutSlowInEasing))
+                            }
+                            launch {
+                                iconLaunchAlpha.animateTo(0.95f, tween(85, easing = FastOutSlowInEasing))
+                                iconLaunchAlpha.animateTo(0f, tween(145, easing = FastOutSlowInEasing))
+                            }
+                        }
+                    }
+                    if (isPlayStore) {
+                        viewModel.openPlayStore(context as? Activity, bounds, playSound = false)
+                    } else if (app != null) {
+                        viewModel.launchApp(app, context as? Activity, bounds, playSound = false)
+                    }
+                    delay(550L)
+                    if (isLaunchingTransition) {
+                        isLaunchingTransition = false
+                        launchingAppPackage = null
+                        coroutineScope {
+                            launch { launchZoomScale.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
+                            launch { launchFadeAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
+                        }
+                    }
+                } catch (_: Throwable) {
+                    isLaunchingTransition = false
+                    launchingAppPackage = null
+                    launchZoomScale.snapTo(1f)
+                    launchFadeAlpha.snapTo(1f)
+                    iconLaunchAlpha.snapTo(0f)
+                }
+            }
+        }
+    }
 
     // Sync launcher state cleanly and trigger zoom-out + fade-in reveal whenever user returns to Home
     DisposableEffect(lifecycleOwner) {
@@ -152,6 +217,8 @@ fun HorizonHomeScreen(
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
                     wasStoppedInBackground = true
+                    isLaunchingTransition = false
+                    launchingAppPackage = null
                 }
                 Lifecycle.Event.ON_START -> {
                     if (wasStoppedInBackground) {
@@ -361,13 +428,13 @@ fun HorizonHomeScreen(
                             }
                             Key.ButtonA, Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
                                 when (focusedActionTile) {
-                                    ShelfActionTile.STORE -> viewModel.openPlayStore(context as? Activity)
+                                    ShelfActionTile.STORE -> triggerLaunchWithZoom(null, null, true)
                                     ShelfActionTile.ADD_APP -> viewModel.openOverlay(LauncherOverlay.AddToMenu)
                                     ShelfActionTile.LIBRARY -> viewModel.openOverlay(LauncherOverlay.Library())
                                     null -> {
                                         val app = currentReady.focusedApp
                                         if (app != null) {
-                                            viewModel.launchApp(app, context as? Activity, focusedAppBoundsHolder.bounds)
+                                            triggerLaunchWithZoom(app, focusedAppBoundsHolder.bounds, false)
                                         } else {
                                             viewModel.openOverlay(LauncherOverlay.AddToMenu)
                                         }
@@ -492,8 +559,13 @@ fun HorizonHomeScreen(
 
                     LaunchedEffect(resumeTransitionTick) {
                         if (resumeTransitionTick > 0) {
-                            returnZoomScale.snapTo(1.07f)
-                            returnFadeAlpha.snapTo(0.25f)
+                            isLaunchingTransition = false
+                            launchingAppPackage = null
+                            launchZoomScale.snapTo(1f)
+                            launchFadeAlpha.snapTo(1f)
+                            iconLaunchAlpha.snapTo(0f)
+                            returnZoomScale.snapTo(1.08f)
+                            returnFadeAlpha.snapTo(0.20f)
                             coroutineScope {
                                 launch {
                                     returnZoomScale.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
@@ -515,9 +587,10 @@ fun HorizonHomeScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = homeAlpha.value * returnFadeAlpha.value
-                                scaleX = returnZoomScale.value
-                                scaleY = returnZoomScale.value
+                                alpha = homeAlpha.value * launchFadeAlpha.value * returnFadeAlpha.value
+                                val combinedScale = launchZoomScale.value * returnZoomScale.value
+                                scaleX = combinedScale
+                                scaleY = combinedScale
                             }
                             .nestedScroll(shelfLockCoordinator.nestedScrollConnection)
                             .scrollable(
@@ -540,16 +613,12 @@ fun HorizonHomeScreen(
                                     onDoubleTap = {
                                         when (focusedActionTile) {
                                             ShelfActionTile.ADD_APP -> viewModel.openOverlay(LauncherOverlay.AddToMenu)
-                                            ShelfActionTile.STORE -> viewModel.openPlayStore(context as? Activity)
+                                            ShelfActionTile.STORE -> triggerLaunchWithZoom(null, null, true)
                                             ShelfActionTile.LIBRARY -> viewModel.openOverlay(LauncherOverlay.Library())
                                             null -> {
                                                 val targetApp = state.focusedApp
                                                 if (targetApp != null) {
-                                                    viewModel.launchApp(
-                                                        targetApp,
-                                                        context as? Activity,
-                                                        focusedAppBoundsHolder.bounds
-                                                    )
+                                                    triggerLaunchWithZoom(targetApp, focusedAppBoundsHolder.bounds, false)
                                                 } else {
                                                     viewModel.openOverlay(LauncherOverlay.AddToMenu)
                                                 }
@@ -621,10 +690,10 @@ fun HorizonHomeScreen(
                                         }
                                     },
                                     onLaunchApp = { app, bounds ->
-                                        viewModel.launchApp(app, context as? Activity, bounds)
+                                        triggerLaunchWithZoom(app, bounds, false)
                                     },
                                     onLongPressApp = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
-                                    onOpenPlayStore = { bounds -> viewModel.openPlayStore(context as? Activity, bounds) },
+                                    onOpenPlayStore = { bounds -> triggerLaunchWithZoom(null, bounds, true) },
                                     onOpenAddToHome = { viewModel.openOverlay(LauncherOverlay.AddToMenu) },
                                     onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library()) },
                                     onFocusedAppBoundsChanged = { bounds -> focusedAppBoundsHolder.bounds = bounds },
@@ -648,11 +717,11 @@ fun HorizonHomeScreen(
                                     getCachedIcon = viewModel::getCachedIcon,
                                     loadIcon = viewModel::loadIcon,
                                     onLaunchApp = { app, bounds ->
-                                        viewModel.launchApp(app, context as? Activity, bounds)
+                                        triggerLaunchWithZoom(app, bounds, false)
                                     },
                                     onOpenOptions = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
                                     onSetDefaultLauncher = launchDefaultChooser,
-                                    onOpenPlayStore = { bounds -> viewModel.openPlayStore(context as? Activity, bounds) },
+                                    onOpenPlayStore = { bounds -> triggerLaunchWithZoom(null, bounds, true) },
                                     onOpenAddToHome = { viewModel.openOverlay(LauncherOverlay.AddToMenu) },
                                     onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library()) }
                                 )
@@ -688,9 +757,18 @@ fun HorizonHomeScreen(
                         }
                     }
 
-                    // Fade in / out dialogs for creating & managing manual top menus
-                    AnimatedVisibility(
-                        visible = showAddMenuDialog,
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = launchFadeAlpha.value
+                                scaleX = launchZoomScale.value
+                                scaleY = launchZoomScale.value
+                            }
+                    ) {
+                        // Fade in / out dialogs for creating & managing manual top menus
+                        AnimatedVisibility(
+                            visible = showAddMenuDialog,
                         enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
                         exit = fadeOut(tween(380, easing = FastOutSlowInEasing))
                     ) {
@@ -759,7 +837,7 @@ fun HorizonHomeScreen(
                             onSearchQueryChange = viewModel::updateLibrarySearchQuery,
                             onLaunchApp = { app, bounds ->
                                 suppressOverlayExit = true
-                                viewModel.launchApp(app, context as? Activity, bounds)
+                                triggerLaunchWithZoom(app, bounds, false)
                             },
                             onLongPressApp = { viewModel.openOverlay(LauncherOverlay.AppOptions(it)) },
                             onUnhideApp = { viewModel.setAppHidden(it, hidden = false) },
@@ -813,7 +891,7 @@ fun HorizonHomeScreen(
                                 loadIcon = viewModel::loadIcon,
                                 onLaunchApp = { bounds ->
                                     suppressOverlayExit = true
-                                    viewModel.launchApp(liveApp, context as? Activity, bounds)
+                                    triggerLaunchWithZoom(liveApp, bounds, false)
                                 },
                                 onToggleInMenu = { viewModel.toggleAppInActiveMenu(liveApp) },
                                 onTogglePin = { viewModel.togglePin(liveApp) },
@@ -822,6 +900,38 @@ fun HorizonHomeScreen(
                                 onOpenAppInfo = { viewModel.openAppInfo(liveApp.packageName) },
                                 onDismiss = viewModel::closeOverlay
                             )
+                        }
+                    }
+                    }
+
+                    val launchPkg = launchingAppPackage
+                    if (launchPkg != null && iconLaunchAlpha.value > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = iconLaunchAlpha.value
+                                    scaleX = iconLaunchZoom.value
+                                    scaleY = iconLaunchZoom.value
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(116.dp)
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(28.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AppIconImage(
+                                    packageName = launchPkg,
+                                    contentDescription = "",
+                                    getCachedIcon = viewModel::getCachedIcon,
+                                    loadIcon = viewModel::loadIcon,
+                                    iconSize = 84.dp
+                                )
+                            }
                         }
                     }
                 }
