@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
     private var isRepeating = false
     private var lastHardwareDpadAt = 0L
     private var isFullscreenMode = false
+    private var showNavigationBar = true
+    private var showStatusBar = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,15 +49,17 @@ class MainActivity : ComponentActivity() {
             overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, R.anim.launcher_enter, R.anim.launcher_exit)
             overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, R.anim.launcher_enter, R.anim.launcher_exit)
         }
-        applySystemBarVisibility(isFullscreenMode)
+        applySystemBarVisibility()
         setContent {
             HorizonHomeTheme {
                 val launcherViewModel: LauncherViewModel = viewModel()
                 HorizonHomeScreen(
                     viewModel = launcherViewModel,
-                    onFullscreenChanged = { fullscreen ->
+                    onSystemBarsChanged = { fullscreen, showNav, showStatus ->
                         isFullscreenMode = fullscreen
-                        applySystemBarVisibility(fullscreen)
+                        showNavigationBar = showNav
+                        showStatusBar = showStatus
+                        applySystemBarVisibility()
                     }
                 )
             }
@@ -65,20 +69,29 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            applySystemBarVisibility(isFullscreenMode)
+            applySystemBarVisibility()
         }
     }
 
-    private fun applySystemBarVisibility(fullscreen: Boolean) {
+    private fun applySystemBarVisibility() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.navigationBars())
-        if (fullscreen) {
-            controller.hide(WindowInsetsCompat.Type.statusBars())
+
+        val shouldShowNav = !isFullscreenMode && showNavigationBar
+        val shouldShowStatus = !isFullscreenMode && showStatusBar
+
+        if (shouldShowNav) {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
         } else {
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+        }
+
+        if (shouldShowStatus) {
             controller.show(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
         }
     }
 

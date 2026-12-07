@@ -79,11 +79,13 @@ data class LauncherSettings(
     val backdropStyle: BackdropStyle = BackdropStyle.PURE_OBSIDIAN,
     val customWallpaperUri: String? = null,
     val particlesEnabled: Boolean = true,
-    val dynamicAccentGlow: Boolean = false,
+    val dynamicAccentGlow: Boolean = true,
     val showAppNamesOnShelf: Boolean = true,
     val ps5SoundEnabled: Boolean = true,
     val soundVolume: Float = 1.0f,
     val fullscreenMode: Boolean = false,
+    val showNavigationBar: Boolean = true,
+    val showStatusBar: Boolean = true,
     val orientationMode: OrientationMode = OrientationMode.AUTO
 )
 

@@ -60,9 +60,15 @@ data class RawAppEntry(
 
 private val GAME_KEYWORDS = arrayOf(
     "game", "minecraft", "roblox", "pubg", "mobile.legends", "genshin",
-    "freefire", "codm", "valorant", "steam", "epic", "retroarch", "ppsspp",
-    "dolphin", "aethersx", "chess", "puzzle", "clash", "brawl", "racing",
-    "arcade", "play.games"
+    "freefire", "dts.freefire", "codm", "valorant", "steam", "epic",
+    "retroarch", "ppsspp", "dolphin", "aethersx", "chess", "puzzle",
+    "clash", "brawl", "racing", "arcade", "play.games", "supercell",
+    "mojang", "mihoyo", "hoyoverse", "tencent.ig", "activision",
+    "gameloft", "kiloo", "outfit7", "rovio", "miniclip", "innersloth",
+    "nintendo", "sega", "bandainamco", "square_enix", "capcom",
+    "konami", "riotgames", "garena", "netease", "zynga", "playrix",
+    "scopely", "nianticlabs", "nekki", "ketchapp", "voodoo", "kurogame",
+    "levelinfinite", "firsttouchgames", "madfingergames"
 )
 
 private val MEDIA_KEYWORDS = arrayOf(
@@ -526,6 +532,10 @@ class AppCatalogRepository(
     }
 
     private fun classifyApp(packageName: String, appInfo: ApplicationInfo): AppCategory {
+        @Suppress("DEPRECATION")
+        if ((appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0) {
+            return AppCategory.GAME
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             when (appInfo.category) {
                 ApplicationInfo.CATEGORY_GAME -> return AppCategory.GAME

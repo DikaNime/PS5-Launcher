@@ -103,13 +103,12 @@ import com.example.ui.theme.ConsoleTextSecondary
 @Composable
 fun HorizonHomeScreen(
     viewModel: LauncherViewModel,
-    onFullscreenChanged: (Boolean) -> Unit = {},
+    onSystemBarsChanged: (fullscreen: Boolean, showNavigationBar: Boolean, showStatusBar: Boolean) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val activeOverlay by viewModel.activeOverlay.collectAsStateWithLifecycle()
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
-    val libraryFilter by viewModel.libraryFilter.collectAsStateWithLifecycle()
 
     var showAddMenuDialog by remember { mutableStateOf(false) }
     var editingMenu by remember { mutableStateOf<ConsoleMenu?>(null) }
@@ -168,10 +167,13 @@ fun HorizonHomeScreen(
         }
     }
 
-    // Apply user's fullscreen mode (hides status bar + transient navigation bar)
-    val fullscreenMode = (uiState as? LauncherUiState.Ready)?.settings?.fullscreenMode ?: false
-    LaunchedEffect(fullscreenMode) {
-        onFullscreenChanged(fullscreenMode)
+    // Apply user's fullscreen mode and system bar visibility preferences
+    val currentSettings = (uiState as? LauncherUiState.Ready)?.settings
+    val fullscreenMode = currentSettings?.fullscreenMode ?: false
+    val showNavigationBar = currentSettings?.showNavigationBar ?: true
+    val showStatusBar = currentSettings?.showStatusBar ?: true
+    LaunchedEffect(fullscreenMode, showNavigationBar, showStatusBar) {
+        onSystemBarsChanged(fullscreenMode, showNavigationBar, showStatusBar)
     }
 
     // Reset focus cleanly to the PS5 Shelf when overlays or dialogs close
@@ -464,7 +466,7 @@ fun HorizonHomeScreen(
 
                     LaunchedEffect(shouldPlayHomeReveal) {
                         if (shouldPlayHomeReveal) {
-                            homeAlpha.animateTo(1f, tween(150, easing = FastOutSlowInEasing))
+                            homeAlpha.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
                         }
                     }
 
@@ -653,8 +655,8 @@ fun HorizonHomeScreen(
                     // Fade in / out dialogs for creating & managing manual top menus
                     AnimatedVisibility(
                         visible = showAddMenuDialog,
-                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(380, easing = FastOutSlowInEasing))
                     ) {
                         AddManualMenuDialog(
                             onConfirm = viewModel::addCustomMenu,
@@ -668,8 +670,8 @@ fun HorizonHomeScreen(
                     }
                     AnimatedVisibility(
                         visible = editingMenu != null,
-                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
+                        exit = fadeOut(tween(380, easing = FastOutSlowInEasing))
                     ) {
                         val targetMenu = editingMenu ?: lastMenuToEdit
                         if (targetMenu != null) {
@@ -685,8 +687,8 @@ fun HorizonHomeScreen(
                     // Smooth opacity fade in / out for all floating Windows (zero exit veil on external app launch)
                     AnimatedVisibility(
                         visible = activeOverlay is LauncherOverlay.AddToMenu,
-                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
-                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(380, easing = FastOutSlowInEasing))
                     ) {
                         AddToHomeOverlay(
                             activeMenuTitle = state.activeMenu.title,
@@ -705,17 +707,19 @@ fun HorizonHomeScreen(
                     }
                     AnimatedVisibility(
                         visible = libraryOverlay != null,
-                        enter = fadeIn(tween(160, easing = FastOutSlowInEasing)),
-                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(150, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(380, easing = FastOutSlowInEasing))
                     ) {
+                        val activeShelfPackages = remember(state.shelfApps) {
+                            state.shelfApps.mapTo(HashSet()) { it.packageName }
+                        }
                         ConsoleLibraryOverlay(
                             allApps = state.allApps,
-                            filter = libraryFilter,
+                            excludedPackages = activeShelfPackages,
                             searchQuery = librarySearchQuery,
                             startWithSearch = libraryOverlay?.startWithSearch ?: lastLibraryStartWithSearch,
                             getCachedIcon = viewModel::getCachedIcon,
                             loadIcon = viewModel::loadIcon,
-                            onSelectFilter = viewModel::selectLibraryFilter,
                             onSearchQueryChange = viewModel::updateLibrarySearchQuery,
                             onLaunchApp = { app, bounds ->
                                 suppressOverlayExit = true
@@ -729,8 +733,8 @@ fun HorizonHomeScreen(
 
                     AnimatedVisibility(
                         visible = activeOverlay is LauncherOverlay.Settings,
-                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
-                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(160, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(380, easing = FastOutSlowInEasing))
                     ) {
                         ConsoleSettingsOverlay(
                             settings = state.settings,
@@ -741,6 +745,8 @@ fun HorizonHomeScreen(
                             onCustomWallpaperPicked = viewModel::updateCustomWallpaper,
                             onTogglePs5Sound = viewModel::setPs5SoundEnabled,
                             onToggleFullscreen = viewModel::setFullscreenMode,
+                            onToggleShowNavigationBar = viewModel::setShowNavigationBar,
+                            onToggleShowStatusBar = viewModel::setShowStatusBar,
                             onToggleDynamicGlow = viewModel::setDynamicAccentGlow,
                             onToggleParticles = viewModel::setParticlesEnabled,
                             onToggleShowNames = viewModel::setShowAppNamesOnShelf,
@@ -758,8 +764,8 @@ fun HorizonHomeScreen(
                     val activeOptionsApp = optionsOverlay?.app ?: lastOptionsApp
                     AnimatedVisibility(
                         visible = optionsOverlay != null,
-                        enter = fadeIn(tween(150, easing = FastOutSlowInEasing)),
-                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(150, easing = FastOutSlowInEasing))
+                        enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
+                        exit = if (suppressOverlayExit) ExitTransition.None else fadeOut(tween(380, easing = FastOutSlowInEasing))
                     ) {
                         if (activeOptionsApp != null) {
                             val liveApp = state.allApps.firstOrNull { it.packageName == activeOptionsApp.packageName }

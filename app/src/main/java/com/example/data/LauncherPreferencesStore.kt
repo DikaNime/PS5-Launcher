@@ -56,6 +56,8 @@ class LauncherPreferencesStore(private val context: Context) {
         val PS5_SOUND_ENABLED = booleanPreferencesKey("ps5_sound_enabled")
         val SOUND_VOLUME = floatPreferencesKey("sound_volume")
         val FULLSCREEN_MODE = booleanPreferencesKey("fullscreen_mode")
+        val SHOW_NAVIGATION_BAR = booleanPreferencesKey("show_navigation_bar")
+        val SHOW_STATUS_BAR = booleanPreferencesKey("show_status_bar")
         val HAS_COMPLETED_SETUP = booleanPreferencesKey("has_completed_setup")
         val ORIENTATION_MODE = stringPreferencesKey("orientation_mode")
     }
@@ -124,11 +126,13 @@ class LauncherPreferencesStore(private val context: Context) {
                 backdropStyle = style,
                 customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
                 particlesEnabled = prefs[Keys.PARTICLES_ENABLED] ?: true,
-                dynamicAccentGlow = prefs[Keys.DYNAMIC_ACCENT_GLOW] ?: false,
+                dynamicAccentGlow = prefs[Keys.DYNAMIC_ACCENT_GLOW] ?: true,
                 showAppNamesOnShelf = prefs[Keys.SHOW_APP_NAMES] ?: true,
                 ps5SoundEnabled = prefs[Keys.PS5_SOUND_ENABLED] ?: true,
                 soundVolume = 1.0f,
                 fullscreenMode = prefs[Keys.FULLSCREEN_MODE] ?: false,
+                showNavigationBar = prefs[Keys.SHOW_NAVIGATION_BAR] ?: true,
+                showStatusBar = prefs[Keys.SHOW_STATUS_BAR] ?: true,
                 orientationMode = orientation
             )
         )
@@ -294,6 +298,44 @@ class LauncherPreferencesStore(private val context: Context) {
     suspend fun setFullscreenMode(enabled: Boolean) {
         context.launcherDataStore.edit { prefs ->
             prefs[Keys.FULLSCREEN_MODE] = enabled
+            if (!enabled) {
+                val nav = prefs[Keys.SHOW_NAVIGATION_BAR] ?: true
+                val status = prefs[Keys.SHOW_STATUS_BAR] ?: true
+                if (!nav && !status) {
+                    prefs[Keys.SHOW_NAVIGATION_BAR] = true
+                    prefs[Keys.SHOW_STATUS_BAR] = true
+                }
+            }
+        }
+    }
+
+    suspend fun setShowNavigationBar(show: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            val wasFullscreen = prefs[Keys.FULLSCREEN_MODE] ?: false
+            prefs[Keys.SHOW_NAVIGATION_BAR] = show
+            if (show) {
+                if (wasFullscreen) {
+                    prefs[Keys.SHOW_STATUS_BAR] = false
+                }
+                prefs[Keys.FULLSCREEN_MODE] = false
+            } else if ((prefs[Keys.SHOW_STATUS_BAR] ?: true) == false) {
+                prefs[Keys.FULLSCREEN_MODE] = true
+            }
+        }
+    }
+
+    suspend fun setShowStatusBar(show: Boolean) {
+        context.launcherDataStore.edit { prefs ->
+            val wasFullscreen = prefs[Keys.FULLSCREEN_MODE] ?: false
+            prefs[Keys.SHOW_STATUS_BAR] = show
+            if (show) {
+                if (wasFullscreen) {
+                    prefs[Keys.SHOW_NAVIGATION_BAR] = false
+                }
+                prefs[Keys.FULLSCREEN_MODE] = false
+            } else if ((prefs[Keys.SHOW_NAVIGATION_BAR] ?: true) == false) {
+                prefs[Keys.FULLSCREEN_MODE] = true
+            }
         }
     }
 

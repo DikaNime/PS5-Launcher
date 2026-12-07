@@ -7,9 +7,9 @@
     <string name="action_launch_app">Buka Aplikasi</string>
     <string name="action_launch_app_short">Buka</string>
     <string name="action_options">Opsi</string>
-    <string name="action_store">Toko</string>
-    <string name="action_open_store">Buka Toko</string>
-    <string name="cd_store">Buka Toko</string>
+    <string name="action_store">Toko Aplikasi</string>
+    <string name="action_open_store">Buka Toko Aplikasi</string>
+    <string name="cd_store">Buka Toko Aplikasi</string>
     <string name="action_library">Pustaka Aplikasi</string>
     <string name="action_search">Cari Aplikasi</string>
     <string name="action_settings">Pengaturan</string>
@@ -88,4 +88,11 @@
     <string name="hide_short">Sembunyikan</string>
     <string name="unhide_short">Tampilkan</string>
     <string name="category_label">Kategori</string>
+    <string name="show_nav_bar_title">Tampilkan Navigasi Sistem</string>
+    <string name="show_nav_bar_subtitle">Tampilkan tombol navigasi atau bilah gestur sistem di bagian bawah</string>
+    <string name="show_status_bar_title">Tampilkan Bilah Status</string>
+    <string name="show_status_bar_subtitle">Tampilkan ikon jam, baterai, dan jaringan sistem di bagian atas</string>
+    <string name="empty_library_remaining">Semua aplikasi sudah ada di halaman ini</string>
+    <string name="app_version_title">Versi Aplikasi</string>
+    <string name="app_version_format">v%1$s (Build %2$d)</string>
 </resources>

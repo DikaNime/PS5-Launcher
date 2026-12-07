@@ -98,17 +98,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             )
         }
 
-        val realAssignedApps = allApps
-            .filter { !it.isHidden && (it.isInActiveMenu || ((activeMenu.id == MENU_ID_GAMES || activeMenu.id == MENU_ID_MEDIA) && it.category == AppCategory.GAME)) }
-            .sortedWith(
-                compareByDescending<InstalledApp> { it.isInActiveMenu }
-                    .thenByDescending { it.isPinned }
-                    .thenByDescending { it.lastLaunchedAt }
-                    .thenBy { it.label.lowercase() }
-            )
-
         val shelfApps = when (activeMenu.id) {
-            MENU_ID_GAMES, MENU_ID_MEDIA -> realAssignedApps
+            MENU_ID_MEDIA -> allApps
+                .filter { !it.isHidden && (it.isInActiveMenu || it.category == AppCategory.GAME) }
+                .sortedWith(
+                    compareByDescending<InstalledApp> { it.isInActiveMenu }
+                        .thenByDescending { it.isPinned }
+                        .thenByDescending { it.lastLaunchedAt }
+                        .thenBy { it.label.lowercase() }
+                )
             else -> allApps
                 .filter { it.isInActiveMenu && !it.isHidden }
                 .sortedWith(
@@ -466,6 +464,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         soundEngine.playConfirm()
         viewModelScope.launch {
             prefsStore.setFullscreenMode(enabled)
+        }
+    }
+
+    fun setShowNavigationBar(show: Boolean) {
+        soundEngine.playConfirm()
+        viewModelScope.launch {
+            prefsStore.setShowNavigationBar(show)
+        }
+    }
+
+    fun setShowStatusBar(show: Boolean) {
+        soundEngine.playConfirm()
+        viewModelScope.launch {
+            prefsStore.setShowStatusBar(show)
         }
     }
 

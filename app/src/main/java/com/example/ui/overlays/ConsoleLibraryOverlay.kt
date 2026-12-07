@@ -2,7 +2,6 @@ package com.example.ui.overlays
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,7 +12,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,10 +41,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SportsEsports
-import androidx.compose.material.icons.rounded.Theaters
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +64,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
@@ -81,16 +74,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.model.AppCategory
 import com.example.model.InstalledApp
 import com.example.model.LaunchBoundsHolder
 import com.example.model.LaunchSourceBounds
-import com.example.model.LibraryFilter
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.consoleTouchSheen
 import com.example.ui.components.rememberConsoleFocusInteraction
 import com.example.ui.theme.ConsoleIceCyan
-import com.example.ui.theme.ConsoleObsidian
 import com.example.ui.theme.ConsoleSurfaceElevated
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
@@ -99,12 +89,11 @@ import kotlin.math.roundToInt
 @Composable
 fun ConsoleLibraryOverlay(
     allApps: List<InstalledApp>,
-    filter: LibraryFilter,
+    excludedPackages: Set<String> = emptySet(),
     searchQuery: String,
     startWithSearch: Boolean = false,
     getCachedIcon: (String) -> ImageBitmap? = { null },
     loadIcon: suspend (String) -> ImageBitmap?,
-    onSelectFilter: (LibraryFilter) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onLaunchApp: (InstalledApp, LaunchSourceBounds?) -> Unit,
     onLongPressApp: (InstalledApp) -> Unit,
@@ -137,26 +126,13 @@ fun ConsoleLibraryOverlay(
         }
     })
 
-    val counts = remember(allApps) {
-        mapOf(
-            LibraryFilter.ALL to allApps.count { !it.isHidden },
-            LibraryFilter.GAMES to allApps.count { !it.isHidden && it.category == AppCategory.GAME },
-            LibraryFilter.MEDIA to allApps.count { !it.isHidden && it.category == AppCategory.MEDIA },
-            LibraryFilter.HIDDEN to allApps.count { it.isHidden }
-        )
-    }
-
-    val groupedApps = remember(allApps, filter, searchQuery) {
+    val groupedApps = remember(allApps, excludedPackages, searchQuery) {
         val q = searchQuery.trim()
         allApps
             .filter { app ->
-                val matchesCategory = when (filter) {
-                    LibraryFilter.ALL -> !app.isHidden
-                    LibraryFilter.GAMES -> !app.isHidden && app.category == AppCategory.GAME
-                    LibraryFilter.MEDIA -> !app.isHidden && app.category == AppCategory.MEDIA
-                    LibraryFilter.HIDDEN -> app.isHidden
-                }
-                matchesCategory && (q.isEmpty() || app.label.contains(q, ignoreCase = true))
+                !app.isHidden &&
+                    app.packageName !in excludedPackages &&
+                    (q.isEmpty() || app.label.contains(q, ignoreCase = true))
             }
             .sortedBy { it.label.lowercase() }
             .groupBy { app ->
@@ -325,8 +301,8 @@ fun ConsoleLibraryOverlay(
 
             AnimatedVisibility(
                 visible = searchExpanded,
-                enter = fadeIn(tween(150, easing = FastOutSlowInEasing)),
-                exit = fadeOut(tween(150, easing = FastOutSlowInEasing))
+                enter = fadeIn(tween(240, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(220, easing = FastOutSlowInEasing))
             ) {
                 OutlinedTextField(
                     value = searchQuery,
@@ -380,32 +356,6 @@ fun ConsoleLibraryOverlay(
                 )
             }
 
-            // Compact Category Pills
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val tabs = listOf(
-                    Triple(LibraryFilter.ALL, "Semua", Icons.Rounded.Apps),
-                    Triple(LibraryFilter.GAMES, "Game", Icons.Rounded.SportsEsports),
-                    Triple(LibraryFilter.MEDIA, "Media", Icons.Rounded.Theaters),
-                    Triple(LibraryFilter.HIDDEN, "Tersembunyi", Icons.Rounded.VisibilityOff)
-                )
-                tabs.forEach { (chipFilter, title, icon) ->
-                    LibraryCategoryPill(
-                        title = title,
-                        count = counts[chipFilter] ?: 0,
-                        icon = icon,
-                        selected = chipFilter == filter,
-                        onClick = { onSelectFilter(chipFilter) },
-                        modifier = Modifier.testTag("library_filter_${chipFilter.name.lowercase()}")
-                    )
-                }
-            }
-
             if (groupedApps.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -436,7 +386,7 @@ fun ConsoleLibraryOverlay(
                             text = if (searchQuery.isNotBlank()) {
                                 stringResource(R.string.empty_search)
                             } else {
-                                stringResource(R.string.empty_category)
+                                stringResource(R.string.empty_library_remaining)
                             },
                             style = MaterialTheme.typography.titleMedium,
                             color = ConsoleTextSecondary,
@@ -478,75 +428,6 @@ fun ConsoleLibraryOverlay(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun LibraryCategoryPill(
-    title: String,
-    count: Int,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.08f),
-        animationSpec = tween(160),
-        label = "pillBg"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) ConsoleObsidian else ConsoleTextSecondary,
-        animationSpec = tween(160),
-        label = "pillFg"
-    )
-
-    val (pillSource, _) = rememberConsoleFocusInteraction()
-    Row(
-        modifier = modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(50))
-            .background(bgColor)
-            .border(
-                width = 1.dp,
-                color = if (selected) Color.White else Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(50)
-            )
-            .consoleTouchSheen(pillSource)
-            .clickable(
-                interactionSource = pillSource,
-                indication = LocalIndication.current,
-                onClick = onClick
-            )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) ConsoleObsidian else ConsoleIceCyan,
-            modifier = Modifier.size(14.dp)
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-            ),
-            color = contentColor
-        )
-        Text(
-            text = count.toString(),
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = if (selected) ConsoleObsidian.copy(alpha = 0.72f) else ConsoleTextSecondary.copy(alpha = 0.75f),
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(
-                    if (selected) ConsoleObsidian.copy(alpha = 0.10f)
-                    else Color.White.copy(alpha = 0.08f)
-                )
-                .padding(horizontal = 5.dp, vertical = 1.dp)
-        )
     }
 }
 

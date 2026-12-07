@@ -120,10 +120,7 @@ fun ConsoleHeroStage(
             ) { target ->
                 when (target) {
                     is HeroTargetState.ActionTarget -> {
-                        val showDefaultLauncher = !telemetry.isDefaultLauncher && (
-                            target.tile == ShelfActionTile.LIBRARY ||
-                                (target.tile == ShelfActionTile.ADD_APP && totalShelfAppsCount == 0)
-                            )
+                        val showDefaultLauncher = !telemetry.isDefaultLauncher
                         HeroActionTilePanel(
                             tile = target.tile,
                             showDefaultLauncherHint = showDefaultLauncher,
@@ -144,13 +141,15 @@ fun ConsoleHeroStage(
                         val app = target.app
                         HeroPrimaryPanel(
                             app = app,
+                            showDefaultLauncherHint = !telemetry.isDefaultLauncher,
                             isCompactHeight = isCompactHeight,
                             showInlineIcon = !isWide,
                             heroFocusRequester = heroFocusRequester,
                             getCachedIcon = getCachedIcon,
                             loadIcon = loadIcon,
                             onLaunchApp = { bounds -> onLaunchApp(app, bounds) },
-                            onOpenOptions = { onOpenOptions(app) }
+                            onOpenOptions = { onOpenOptions(app) },
+                            onSetDefaultLauncher = onSetDefaultLauncher
                         )
                     }
                 }
@@ -174,11 +173,7 @@ private fun HeroActionTilePanel(
         ShelfActionTile.ADD_APP -> stringResource(R.string.add_app_to_home)
         ShelfActionTile.LIBRARY -> stringResource(R.string.action_library)
     }
-    val buttonText = when (tile) {
-        ShelfActionTile.STORE -> stringResource(R.string.action_open_store)
-        ShelfActionTile.ADD_APP -> stringResource(R.string.add_app_to_home)
-        ShelfActionTile.LIBRARY -> stringResource(R.string.action_library)
-    }
+    val buttonText = stringResource(R.string.action_launch_app_short)
     val testTagName = when (tile) {
         ShelfActionTile.STORE -> "hero_store_button"
         ShelfActionTile.ADD_APP -> "empty_home_add_button"
@@ -273,6 +268,7 @@ private fun HeroActionTilePanel(
 @Composable
 private fun HeroPrimaryPanel(
     app: InstalledApp,
+    showDefaultLauncherHint: Boolean,
     isCompactHeight: Boolean,
     showInlineIcon: Boolean,
     heroFocusRequester: FocusRequester,
@@ -280,13 +276,14 @@ private fun HeroPrimaryPanel(
     loadIcon: suspend (String) -> ImageBitmap?,
     onLaunchApp: (LaunchSourceBounds?) -> Unit,
     onOpenOptions: () -> Unit,
+    onSetDefaultLauncher: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val badgeSize = if (isCompactHeight) 48.dp else 56.dp
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 12.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 8.dp else 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -324,99 +321,116 @@ private fun HeroPrimaryPanel(
                 style = (if (isCompactHeight) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displayLarge)
                     .copy(fontWeight = FontWeight.Bold),
                 color = ConsoleTextPrimary,
-                maxLines = if (isCompactHeight) 1 else 2,
+                maxLines = if (isCompactHeight || showDefaultLauncherHint) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        // Authentic PS5 translucent frosted-glass Play pill + Circle Options button
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val (playFocusSource, playFocused) = rememberConsoleFocusInteraction()
-            val rootView = LocalView.current
-            val playBoundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
-            Box(
-                modifier = Modifier
-                    .widthIn(min = if (isCompactHeight) 144.dp else 172.dp)
-                    .height(if (isCompactHeight) 38.dp else 42.dp)
-                    .onGloballyPositioned { coords ->
-                        val rect = coords.boundsInRoot()
-                        playBoundsHolder.bounds = LaunchSourceBounds(
-                            sourceView = rootView,
-                            startX = rect.left.roundToInt(),
-                            startY = rect.top.roundToInt(),
-                            width = rect.width.roundToInt().coerceAtLeast(1),
-                            height = rect.height.roundToInt().coerceAtLeast(1)
+        val actionButtonsRow: @Composable () -> Unit = {
+            // Authentic PS5 translucent frosted-glass Play pill + Circle Options button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val (playFocusSource, playFocused) = rememberConsoleFocusInteraction()
+                val rootView = LocalView.current
+                val playBoundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = if (isCompactHeight) 132.dp else 164.dp)
+                        .height(if (isCompactHeight) 38.dp else 42.dp)
+                        .onGloballyPositioned { coords ->
+                            val rect = coords.boundsInRoot()
+                            playBoundsHolder.bounds = LaunchSourceBounds(
+                                sourceView = rootView,
+                                startX = rect.left.roundToInt(),
+                                startY = rect.top.roundToInt(),
+                                width = rect.width.roundToInt().coerceAtLeast(1),
+                                height = rect.height.roundToInt().coerceAtLeast(1)
+                            )
+                        }
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            if (playFocused) Color.White
+                            else Color.White.copy(alpha = 0.22f)
                         )
-                    }
-                    .clip(RoundedCornerShape(50))
-                    .background(
-                        if (playFocused) Color.White
-                        else Color.White.copy(alpha = 0.22f)
+                        .border(
+                            width = 1.dp,
+                            color = if (playFocused) Color.White else Color.White.copy(alpha = 0.26f),
+                            shape = RoundedCornerShape(50)
+                        )
+                        .consoleTouchSheen(playFocusSource)
+                        .focusRequester(heroFocusRequester)
+                        .clickable(
+                            interactionSource = playFocusSource,
+                            indication = LocalIndication.current,
+                            onClick = { onLaunchApp(playBoundsHolder.bounds) }
+                        )
+                        .padding(horizontal = 22.dp)
+                        .testTag("hero_launch_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (app.category == AppCategory.GAME) {
+                            stringResource(R.string.action_launch_game)
+                        } else {
+                            stringResource(R.string.action_launch_app_short)
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (playFocused) ConsoleObsidian else ConsoleTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    .border(
-                        width = 1.dp,
-                        color = if (playFocused) Color.White else Color.White.copy(alpha = 0.26f),
-                        shape = RoundedCornerShape(50)
-                    )
-                    .consoleTouchSheen(playFocusSource)
-                    .focusRequester(heroFocusRequester)
-                    .clickable(
-                        interactionSource = playFocusSource,
-                        indication = LocalIndication.current,
-                        onClick = { onLaunchApp(playBoundsHolder.bounds) }
-                    )
-                    .padding(horizontal = 24.dp)
-                    .testTag("hero_launch_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (app.category == AppCategory.GAME) {
-                        stringResource(R.string.action_launch_game)
-                    } else {
-                        stringResource(R.string.action_launch_app_short)
-                    },
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (playFocused) ConsoleObsidian else ConsoleTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+                }
 
-            val (optFocusSource, optFocused) = rememberConsoleFocusInteraction()
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(if (isCompactHeight) 38.dp else 42.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (optFocused) Color.White
-                        else Color.White.copy(alpha = 0.16f)
+                val (optFocusSource, optFocused) = rememberConsoleFocusInteraction()
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(if (isCompactHeight) 38.dp else 42.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (optFocused) Color.White
+                            else Color.White.copy(alpha = 0.16f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (optFocused) Color.White else Color.White.copy(alpha = 0.22f),
+                            shape = CircleShape
+                        )
+                        .consoleTouchSheen(optFocusSource)
+                        .clickable(
+                            interactionSource = optFocusSource,
+                            indication = LocalIndication.current,
+                            onClick = onOpenOptions
+                        )
+                        .testTag("hero_options_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = stringResource(R.string.cd_app_options),
+                        tint = if (optFocused) ConsoleObsidian else ConsoleTextPrimary,
+                        modifier = Modifier.size(19.dp)
                     )
-                    .border(
-                        width = 1.dp,
-                        color = if (optFocused) Color.White else Color.White.copy(alpha = 0.22f),
-                        shape = CircleShape
+                }
+
+                if (showDefaultLauncherHint && isCompactHeight) {
+                    DefaultLauncherBanner(
+                        isCompactHeight = true,
+                        onClick = onSetDefaultLauncher
                     )
-                    .consoleTouchSheen(optFocusSource)
-                    .clickable(
-                        interactionSource = optFocusSource,
-                        indication = LocalIndication.current,
-                        onClick = onOpenOptions
-                    )
-                    .testTag("hero_options_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreHoriz,
-                    contentDescription = stringResource(R.string.cd_app_options),
-                    tint = if (optFocused) ConsoleObsidian else ConsoleTextPrimary,
-                    modifier = Modifier.size(19.dp)
-                )
+                }
             }
+        }
+
+        actionButtonsRow()
+        if (showDefaultLauncherHint && !isCompactHeight) {
+            DefaultLauncherBanner(
+                isCompactHeight = false,
+                onClick = onSetDefaultLauncher
+            )
         }
     }
 }

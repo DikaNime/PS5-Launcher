@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -60,6 +61,8 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.StayCurrentLandscape
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -85,6 +88,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.model.BackdropStyle
 import com.example.model.LauncherSettings
@@ -117,6 +121,8 @@ fun ConsoleSettingsOverlay(
     onCustomWallpaperPicked: (String?) -> Unit,
     onTogglePs5Sound: (Boolean) -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
+    onToggleShowNavigationBar: (Boolean) -> Unit,
+    onToggleShowStatusBar: (Boolean) -> Unit,
     onToggleDynamicGlow: (Boolean) -> Unit,
     onToggleParticles: (Boolean) -> Unit,
     onToggleShowNames: (Boolean) -> Unit,
@@ -294,7 +300,9 @@ fun ConsoleSettingsOverlay(
                             Triple(
                                 SettingsCategory.DISPLAY,
                                 Triple(R.string.settings_cat_display, Icons.Rounded.ScreenRotation, ConsoleTextPrimary),
-                                "${settings.orientationMode.shortLabel()}${if (settings.fullscreenMode) " • Penuh" else ""}"
+                                "${settings.orientationMode.shortLabel()}${
+                                    if (settings.fullscreenMode || (!settings.showNavigationBar && !settings.showStatusBar)) " • Penuh" else ""
+                                }"
                             ),
                             Triple(
                                 SettingsCategory.BACKDROP,
@@ -304,7 +312,7 @@ fun ConsoleSettingsOverlay(
                             Triple(
                                 SettingsCategory.SYSTEM,
                                 Triple(R.string.settings_cat_system, Icons.Rounded.Home, ConsoleTextPrimary),
-                                "Launcher & Dukungan"
+                                "v${BuildConfig.VERSION_NAME} • Dukungan"
                             )
                         )
 
@@ -355,6 +363,8 @@ fun ConsoleSettingsOverlay(
                                     settings = settings,
                                     onSelectOrientationMode = onSelectOrientationMode,
                                     onToggleFullscreen = onToggleFullscreen,
+                                    onToggleShowNavigationBar = onToggleShowNavigationBar,
+                                    onToggleShowStatusBar = onToggleShowStatusBar,
                                     onToggleDynamicGlow = onToggleDynamicGlow,
                                     onToggleParticles = onToggleParticles,
                                     onToggleShowNames = onToggleShowNames
@@ -395,6 +405,8 @@ fun ConsoleSettingsOverlay(
                         settings = settings,
                         onSelectOrientationMode = onSelectOrientationMode,
                         onToggleFullscreen = onToggleFullscreen,
+                        onToggleShowNavigationBar = onToggleShowNavigationBar,
+                        onToggleShowStatusBar = onToggleShowStatusBar,
                         onToggleDynamicGlow = onToggleDynamicGlow,
                         onToggleParticles = onToggleParticles,
                         onToggleShowNames = onToggleShowNames
@@ -420,8 +432,8 @@ fun ConsoleSettingsOverlay(
 
         AnimatedVisibility(
             visible = showDonationDialog,
-            enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
-            exit = fadeOut(tween(160, easing = FastOutSlowInEasing))
+            enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
+            exit = fadeOut(tween(380, easing = FastOutSlowInEasing))
         ) {
             SupportDialog(
                 onCancel = { showDonationDialog = false },
@@ -460,6 +472,8 @@ private fun DisplaySettingsSection(
     settings: LauncherSettings,
     onSelectOrientationMode: (OrientationMode) -> Unit,
     onToggleFullscreen: (Boolean) -> Unit,
+    onToggleShowNavigationBar: (Boolean) -> Unit,
+    onToggleShowStatusBar: (Boolean) -> Unit,
     onToggleDynamicGlow: (Boolean) -> Unit,
     onToggleParticles: (Boolean) -> Unit,
     onToggleShowNames: (Boolean) -> Unit
@@ -526,14 +540,39 @@ private fun DisplaySettingsSection(
             }
         }
 
+        val fullscreenChecked = settings.fullscreenMode ||
+            (!settings.showNavigationBar && !settings.showStatusBar)
+        val navBarChecked = !settings.fullscreenMode && settings.showNavigationBar
+        val statusBarChecked = !settings.fullscreenMode && settings.showStatusBar
+
         SettingSwitchRow(
             icon = Icons.Rounded.Fullscreen,
             iconTint = ConsoleIceCyan,
             title = stringResource(R.string.fullscreen_title),
             subtitle = stringResource(R.string.fullscreen_subtitle),
-            checked = settings.fullscreenMode,
+            checked = fullscreenChecked,
             onCheckedChange = onToggleFullscreen,
             modifier = Modifier.testTag("settings_fullscreen_switch")
+        )
+
+        SettingSwitchRow(
+            icon = Icons.Rounded.VerticalAlignBottom,
+            iconTint = ConsoleIceCyan,
+            title = stringResource(R.string.show_nav_bar_title),
+            subtitle = stringResource(R.string.show_nav_bar_subtitle),
+            checked = navBarChecked,
+            onCheckedChange = onToggleShowNavigationBar,
+            modifier = Modifier.testTag("settings_navbar_switch")
+        )
+
+        SettingSwitchRow(
+            icon = Icons.Rounded.VerticalAlignTop,
+            iconTint = ConsoleIceCyan,
+            title = stringResource(R.string.show_status_bar_title),
+            subtitle = stringResource(R.string.show_status_bar_subtitle),
+            checked = statusBarChecked,
+            onCheckedChange = onToggleShowStatusBar,
+            modifier = Modifier.testTag("settings_statusbar_switch")
         )
 
         SettingSwitchRow(
@@ -849,6 +888,36 @@ private fun SystemSettingsSection(
                 tint = ConsoleTextSecondary,
                 modifier = Modifier.size(20.dp)
             )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("settings_version_info"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SettingIconBadge(icon = Icons.Rounded.Info, tint = ConsoleIceCyan)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.app_version_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ConsoleTextPrimary
+                )
+                Text(
+                    text = stringResource(
+                        R.string.app_version_format,
+                        BuildConfig.VERSION_NAME,
+                        BuildConfig.VERSION_CODE
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ConsoleTextSecondary
+                )
+            }
         }
     }
 }
