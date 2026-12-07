@@ -348,32 +348,12 @@ class AppCatalogRepository(
 
     private fun buildLaunchOptionsBundle(
         launcherContext: Context,
-        launchSource: LaunchSourceBounds?
+        @Suppress("UNUSED_PARAMETER") launchSource: LaunchSourceBounds?
     ): Bundle {
-        if (launchSource != null && launchSource.width > 0 && launchSource.height > 0) {
-            val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                ActivityOptions.makeClipRevealAnimation(
-                    launchSource.sourceView,
-                    launchSource.startX,
-                    launchSource.startY,
-                    launchSource.width,
-                    launchSource.height
-                )
-            } else {
-                ActivityOptions.makeScaleUpAnimation(
-                    launchSource.sourceView,
-                    launchSource.startX,
-                    launchSource.startY,
-                    launchSource.width,
-                    launchSource.height
-                )
-            }
-            return options.toBundle()
-        }
         return ActivityOptions.makeCustomAnimation(
             launcherContext,
-            com.example.R.anim.launcher_enter,
-            com.example.R.anim.launcher_exit
+            com.example.R.anim.app_open_enter,
+            com.example.R.anim.app_open_exit
         ).toBundle()
     }
 

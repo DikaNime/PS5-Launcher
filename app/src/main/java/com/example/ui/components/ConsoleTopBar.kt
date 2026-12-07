@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.Battery5Bar
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.BatteryFull
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +74,6 @@ fun ConsoleTopBar(
     onSelectMenu: (String) -> Unit,
     onLongPressCustomMenu: (ConsoleMenu) -> Unit,
     onAddManualMenu: () -> Unit,
-    onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -166,39 +164,11 @@ fun ConsoleTopBar(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // Right: Search & Settings icons, Phone Battery + Percentage, and Clock
+        // Right: Settings icon, Phone Battery + Percentage, and Clock
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val (searchFocusSource, searchFocused) = rememberConsoleFocusInteraction()
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(if (searchFocused) Color.White else Color.Transparent)
-                    .then(
-                        if (searchFocused) Modifier.border(1.5.dp, ConsoleIceCyan, CircleShape)
-                        else Modifier
-                    )
-                    .consoleTouchSheen(searchFocusSource)
-                    .clickable(
-                        interactionSource = searchFocusSource,
-                        indication = LocalIndication.current,
-                        onClick = onOpenSearch
-                    )
-                    .testTag("top_search_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = stringResource(R.string.cd_search),
-                    tint = if (searchFocused) Color.Black else ConsoleTextPrimary.copy(alpha = 0.92f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
             val (gearFocusSource, gearFocused) = rememberConsoleFocusInteraction()
             Box(
                 modifier = Modifier

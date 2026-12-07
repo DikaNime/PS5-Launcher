@@ -84,7 +84,7 @@ fun ConsoleBackdrop(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 56_000, easing = LinearEasing),
+                animation = tween(durationMillis = 64_000, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "backdropParticlePhase"
@@ -147,6 +147,9 @@ fun ConsoleBackdrop(
                         0.70f to ConsoleObsidian.copy(alpha = 0.22f),
                         1.0f to ConsoleObsidian.copy(alpha = 0.72f)
                     )
+                    val particleRadiiPx = FloatArray(LIGHT_PARTICLES.size) { idx ->
+                        LIGHT_PARTICLES[idx].radiusDp.dp.toPx()
+                    }
 
                     onDrawBehind {
                         // Slow, seamless idle light sweep moving diagonally from top-left to bottom-right
@@ -214,51 +217,67 @@ fun ConsoleBackdrop(
                             val theta = phase * 2.0 * PI
                             val w = size.width
                             val h = size.height
+                            val paleYellowGlow = Color(0xFFF4E2A6)
                             val lightTint = if (dynamicAccentGlow) {
                                 val animatedGlow = animatedGlowState.value
                                 Color(
-                                    red = animatedGlow.red * 0.42f + 0.58f,
-                                    green = animatedGlow.green * 0.42f + 0.58f,
-                                    blue = animatedGlow.blue * 0.42f + 0.58f,
+                                    red = animatedGlow.red * 0.22f + paleYellowGlow.red * 0.78f,
+                                    green = animatedGlow.green * 0.22f + paleYellowGlow.green * 0.78f,
+                                    blue = animatedGlow.blue * 0.22f + paleYellowGlow.blue * 0.78f,
                                     alpha = 1f
                                 )
                             } else {
-                                Color(0xFFEAF3FF)
+                                paleYellowGlow
                             }
+                            val coreTint = Color(0xFFFFF3C8)
 
-                            for (p in LIGHT_PARTICLES) {
+                            for (idx in LIGHT_PARTICLES.indices) {
+                                val p = LIGHT_PARTICLES[idx]
                                 val dx = sin(theta * p.freqX1 + p.phaseX1).toFloat() * p.ampX1 +
                                     cos(theta * p.freqX2 + p.phaseX2).toFloat() * p.ampX2
                                 val dy = cos(theta * p.freqY1 + p.phaseY1).toFloat() * p.ampY1 +
                                     sin(theta * p.freqY2 + p.phaseY2).toFloat() * p.ampY2
 
-                                val normX = (p.centerX + dx).coerceIn(0.02f, 0.98f)
-                                val normY = (p.centerY + dy).coerceIn(0.03f, 0.96f)
+                                val normX = (p.centerX + dx).coerceIn(0.015f, 0.985f)
+                                val normY = (p.centerY + dy).coerceIn(0.02f, 0.97f)
 
                                 val pulse = (0.5f - 0.5f * cos(theta * p.fadeFreq + p.fadePhase).toFloat())
                                     .coerceIn(0f, 1f)
                                 val fadeCurve = 0.12f + 0.88f * (pulse * pulse)
-                                val alpha = (p.baseAlpha * fadeCurve).coerceIn(0f, 0.44f)
+                                val alpha = (p.baseAlpha * fadeCurve).coerceIn(0f, 0.40f)
 
                                 if (alpha > 0.008f) {
                                     val x = w * normX
                                     val y = h * normY
-                                    val radiusPx = p.radiusDp.dp.toPx()
-                                    drawCircle(
-                                        color = lightTint.copy(alpha = alpha * 0.24f),
-                                        radius = radiusPx * 3.4f,
-                                        center = Offset(x, y)
-                                    )
-                                    drawCircle(
-                                        color = lightTint.copy(alpha = alpha * 0.58f),
-                                        radius = radiusPx * 1.75f,
-                                        center = Offset(x, y)
-                                    )
-                                    drawCircle(
-                                        color = Color.White.copy(alpha = (alpha * 1.35f).coerceAtMost(0.72f)),
-                                        radius = radiusPx * 0.90f,
-                                        center = Offset(x, y)
-                                    )
+                                    val radiusPx = particleRadiiPx[idx]
+                                    if (p.isSoftBokeh) {
+                                        drawCircle(
+                                            color = lightTint.copy(alpha = alpha * 0.20f),
+                                            radius = radiusPx * 3.4f,
+                                            center = Offset(x, y)
+                                        )
+                                        drawCircle(
+                                            color = lightTint.copy(alpha = alpha * 0.46f),
+                                            radius = radiusPx * 1.85f,
+                                            center = Offset(x, y)
+                                        )
+                                        drawCircle(
+                                            color = coreTint.copy(alpha = (alpha * 0.65f).coerceAtMost(0.36f)),
+                                            radius = radiusPx * 1.02f,
+                                            center = Offset(x, y)
+                                        )
+                                    } else {
+                                        drawCircle(
+                                            color = lightTint.copy(alpha = alpha * 0.34f),
+                                            radius = radiusPx * 2.6f,
+                                            center = Offset(x, y)
+                                        )
+                                        drawCircle(
+                                            color = coreTint.copy(alpha = (alpha * 1.15f).coerceAtMost(0.58f)),
+                                            radius = radiusPx * 0.95f,
+                                            center = Offset(x, y)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -274,6 +293,7 @@ private data class Ps5LightParticle(
     val centerX: Float,
     val centerY: Float,
     val radiusDp: Float,
+    val isSoftBokeh: Boolean,
     val ampX1: Float,
     val ampX2: Float,
     val ampY1: Float,
@@ -291,28 +311,62 @@ private data class Ps5LightParticle(
     val fadePhase: Double
 )
 
+private fun haltonSequence(index: Int, base: Int): Float {
+    var result = 0f
+    var fraction = 1f / base
+    var i = index
+    while (i > 0) {
+        result += fraction * (i % base)
+        i /= base
+        fraction /= base
+    }
+    return result
+}
+
 // Integer frequencies guarantee C-infinity continuity (zero loop jump/stutter) while combining
-// distinct harmonics & phases gives every particle an organic, random-looking slow drift path.
-private val LIGHT_PARTICLES = listOf(
-    Ps5LightParticle(0.11f, 0.22f, 1.25f, 0.055f, 0.025f, 0.065f, 0.028f, 1, 2, 1, -3, 0.4, 1.7, 2.3, 0.9, 0.34f, 2, 0.3),
-    Ps5LightParticle(0.21f, 0.64f, 1.50f, 0.062f, 0.022f, 0.058f, 0.030f, -1, 3, 2, 1, 1.5, 0.6, 3.8, 2.1, 0.40f, 3, 1.8),
-    Ps5LightParticle(0.31f, 0.36f, 1.05f, 0.048f, 0.028f, 0.072f, 0.024f, 2, -1, 1, 2, 2.9, 4.1, 0.8, 3.5, 0.30f, 2, 3.4),
-    Ps5LightParticle(0.40f, 0.78f, 1.38f, 0.058f, 0.024f, 0.052f, 0.032f, 1, -2, -1, 3, 4.4, 2.2, 1.9, 5.1, 0.38f, 3, 4.7),
-    Ps5LightParticle(0.49f, 0.26f, 1.62f, 0.066f, 0.026f, 0.064f, 0.025f, -2, 1, 1, -2, 0.9, 3.3, 4.6, 1.4, 0.42f, 2, 2.1),
-    Ps5LightParticle(0.58f, 0.52f, 1.12f, 0.052f, 0.030f, 0.060f, 0.028f, 1, 3, -2, 1, 3.6, 0.5, 2.7, 4.2, 0.34f, 3, 5.5),
-    Ps5LightParticle(0.66f, 0.76f, 1.32f, 0.060f, 0.020f, 0.056f, 0.026f, -1, 2, 2, -1, 5.1, 1.9, 0.4, 2.8, 0.36f, 2, 1.1),
-    Ps5LightParticle(0.74f, 0.19f, 1.02f, 0.046f, 0.026f, 0.068f, 0.022f, 2, -3, 1, 2, 2.0, 5.4, 3.1, 0.6, 0.30f, 3, 2.9),
-    Ps5LightParticle(0.81f, 0.58f, 1.54f, 0.056f, 0.024f, 0.062f, 0.030f, -1, -2, 1, 3, 4.0, 2.8, 5.3, 1.7, 0.40f, 2, 4.2),
-    Ps5LightParticle(0.89f, 0.37f, 1.20f, 0.048f, 0.022f, 0.064f, 0.024f, 1, 2, -1, 2, 1.2, 4.5, 2.0, 3.9, 0.34f, 3, 0.7),
-    Ps5LightParticle(0.16f, 0.84f, 1.28f, 0.054f, 0.026f, 0.050f, 0.024f, 2, 1, -2, 1, 3.3, 0.8, 4.9, 2.4, 0.32f, 2, 5.0),
-    Ps5LightParticle(0.36f, 0.15f, 1.15f, 0.050f, 0.028f, 0.056f, 0.022f, -2, 1, 2, -1, 5.6, 3.0, 1.1, 4.8, 0.32f, 3, 3.6),
-    Ps5LightParticle(0.54f, 0.86f, 1.08f, 0.060f, 0.024f, 0.048f, 0.026f, 1, -2, 1, 2, 2.5, 5.1, 3.4, 0.3, 0.31f, 2, 1.6),
-    Ps5LightParticle(0.71f, 0.43f, 1.44f, 0.058f, 0.025f, 0.066f, 0.026f, -1, 3, -1, 2, 0.7, 2.4, 5.8, 3.1, 0.37f, 3, 4.4),
-    Ps5LightParticle(0.86f, 0.79f, 1.34f, 0.050f, 0.022f, 0.054f, 0.028f, 2, -1, -2, 1, 4.7, 1.3, 0.6, 5.4, 0.35f, 2, 2.5),
-    Ps5LightParticle(0.25f, 0.49f, 1.18f, 0.052f, 0.030f, 0.062f, 0.024f, 1, 2, 2, -3, 1.8, 3.9, 2.5, 1.2, 0.33f, 3, 0.2),
-    Ps5LightParticle(0.45f, 0.59f, 0.98f, 0.046f, 0.028f, 0.058f, 0.028f, -2, 3, 1, -2, 3.9, 0.4, 4.3, 2.9, 0.29f, 2, 3.1),
-    Ps5LightParticle(0.62f, 0.29f, 1.42f, 0.060f, 0.022f, 0.060f, 0.026f, 1, -3, 2, 1, 5.2, 2.7, 1.6, 4.5, 0.36f, 3, 5.8)
-)
+// Halton spatial dispersion with multi-harmonic drift paths for rich, organic PS5 light particles.
+private val LIGHT_PARTICLES: List<Ps5LightParticle> = List(160) { i ->
+    val seed = i + 1
+    val harmonicChoices = intArrayOf(-3, -2, -1, 1, 2, 3)
+    val fineHarmonics = intArrayOf(-4, -3, -2, 2, 3, 4)
+
+    val centerX = 0.03f + 0.94f * haltonSequence(seed + 4, 2)
+    val centerY = 0.04f + 0.92f * haltonSequence(seed + 7, 3)
+    val sizeJitter = haltonSequence(seed + 11, 5)
+    val isBokeh = i % 5 == 0
+    val radiusDp = when {
+        isBokeh -> 1.75f + sizeJitter * 1.40f
+        i % 2 == 0 -> 1.00f + sizeJitter * 0.55f
+        else -> 0.58f + sizeJitter * 0.36f
+    }
+    val baseAlpha = when {
+        isBokeh -> 0.14f + sizeJitter * 0.12f
+        i % 2 == 0 -> 0.24f + sizeJitter * 0.14f
+        else -> 0.20f + sizeJitter * 0.13f
+    }
+
+    Ps5LightParticle(
+        centerX = centerX,
+        centerY = centerY,
+        radiusDp = radiusDp,
+        isSoftBokeh = isBokeh,
+        ampX1 = 0.036f + (haltonSequence(seed + 2, 7) * 0.036f),
+        ampX2 = 0.014f + (haltonSequence(seed + 5, 11) * 0.018f),
+        ampY1 = 0.040f + (haltonSequence(seed + 9, 5) * 0.040f),
+        ampY2 = 0.015f + (haltonSequence(seed + 3, 7) * 0.018f),
+        freqX1 = harmonicChoices[(i * 5 + 1) % harmonicChoices.size],
+        freqX2 = fineHarmonics[(i * 7 + 3) % fineHarmonics.size],
+        freqY1 = harmonicChoices[(i * 3 + 2) % harmonicChoices.size],
+        freqY2 = fineHarmonics[(i * 11 + 4) % fineHarmonics.size],
+        phaseX1 = (i * 1.6180339887) % (2.0 * PI),
+        phaseX2 = (i * 2.4142135623) % (2.0 * PI),
+        phaseY1 = (i * 2.2360679775) % (2.0 * PI),
+        phaseY2 = (i * 1.7320508075) % (2.0 * PI),
+        baseAlpha = baseAlpha,
+        fadeFreq = 2 + (i % 4),
+        fadePhase = (i * 0.942477796) % (2.0 * PI)
+    )
+}
 
 private fun loadLocalWallpaperBitmap(
     context: android.content.Context,

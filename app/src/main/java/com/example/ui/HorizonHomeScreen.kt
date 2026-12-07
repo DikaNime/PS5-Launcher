@@ -45,10 +45,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -140,11 +143,26 @@ fun HorizonHomeScreen(
         }
     }
 
-    // Sync launcher state cleanly whenever user returns to Home
+    var wasStoppedInBackground by remember { mutableStateOf(false) }
+    var resumeTransitionTick by remember { mutableIntStateOf(0) }
+
+    // Sync launcher state cleanly and trigger zoom-out + fade-in reveal whenever user returns to Home
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onHostResumed()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    wasStoppedInBackground = true
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (wasStoppedInBackground) {
+                        wasStoppedInBackground = false
+                        resumeTransitionTick++
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.onHostResumed()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -461,12 +479,29 @@ fun HorizonHomeScreen(
                         }
                     )
                 } else {
-                    // Crisp 140ms opacity-only reveal when entering from first-install Setup
+                    // Smooth opacity reveal on first-install Setup + zoom-out/fade-in when returning from an app
                     val homeAlpha = remember(shouldPlayHomeReveal) { Animatable(if (shouldPlayHomeReveal) 0f else 1f) }
+                    val returnZoomScale = remember { Animatable(1f) }
+                    val returnFadeAlpha = remember { Animatable(1f) }
 
                     LaunchedEffect(shouldPlayHomeReveal) {
                         if (shouldPlayHomeReveal) {
                             homeAlpha.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+                        }
+                    }
+
+                    LaunchedEffect(resumeTransitionTick) {
+                        if (resumeTransitionTick > 0) {
+                            returnZoomScale.snapTo(1.07f)
+                            returnFadeAlpha.snapTo(0.25f)
+                            coroutineScope {
+                                launch {
+                                    returnZoomScale.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                                }
+                                launch {
+                                    returnFadeAlpha.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
+                                }
+                            }
                         }
                     }
 
@@ -480,7 +515,9 @@ fun HorizonHomeScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                alpha = homeAlpha.value
+                                alpha = homeAlpha.value * returnFadeAlpha.value
+                                scaleX = returnZoomScale.value
+                                scaleY = returnZoomScale.value
                             }
                             .nestedScroll(shelfLockCoordinator.nestedScrollConnection)
                             .scrollable(
@@ -553,7 +590,6 @@ fun HorizonHomeScreen(
                                         viewModel.playConfirmSound()
                                         showAddMenuDialog = true
                                     },
-                                    onOpenSearch = { viewModel.openOverlay(LauncherOverlay.Library(startWithSearch = true)) },
                                     onOpenSettings = { viewModel.openOverlay(LauncherOverlay.Settings) }
                                 )
 
