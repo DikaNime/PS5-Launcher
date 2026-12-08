@@ -86,7 +86,6 @@ import com.example.model.LaunchSourceBounds
 import com.example.model.LauncherOverlay
 import com.example.model.LauncherUiState
 import com.example.model.OrientationMode
-import com.example.ui.components.AppIconImage
 import com.example.ui.components.ConsoleBackdrop
 import com.example.ui.components.ConsoleCardRail
 import com.example.ui.components.ConsoleHeroStage
@@ -150,40 +149,25 @@ fun HorizonHomeScreen(
     var wasStoppedInBackground by remember { mutableStateOf(false) }
     var resumeTransitionTick by remember { mutableIntStateOf(0) }
     var isLaunchingTransition by remember { mutableStateOf(false) }
-    var launchingAppPackage by remember { mutableStateOf<String?>(null) }
 
     val launchZoomScale = remember { Animatable(1f) }
     val launchFadeAlpha = remember { Animatable(1f) }
-    val iconLaunchZoom = remember { Animatable(0.84f) }
-    val iconLaunchAlpha = remember { Animatable(0f) }
     val transitionScope = rememberCoroutineScope()
 
     val triggerLaunchWithZoom: (InstalledApp?, LaunchSourceBounds?, Boolean) -> Unit = { app, bounds, isPlayStore ->
         if (!isLaunchingTransition) {
             isLaunchingTransition = true
-            launchingAppPackage = app?.packageName
             viewModel.playLaunchSound()
             transitionScope.launch {
                 try {
                     launchZoomScale.snapTo(1f)
                     launchFadeAlpha.snapTo(1f)
-                    iconLaunchZoom.snapTo(0.84f)
-                    iconLaunchAlpha.snapTo(0f)
                     coroutineScope {
                         launch {
                             launchZoomScale.animateTo(1.16f, tween(230, easing = FastOutSlowInEasing))
                         }
                         launch {
                             launchFadeAlpha.animateTo(0f, tween(210, easing = FastOutSlowInEasing))
-                        }
-                        if (app != null) {
-                            launch {
-                                iconLaunchZoom.animateTo(1.58f, tween(230, easing = FastOutSlowInEasing))
-                            }
-                            launch {
-                                iconLaunchAlpha.animateTo(0.95f, tween(85, easing = FastOutSlowInEasing))
-                                iconLaunchAlpha.animateTo(0f, tween(145, easing = FastOutSlowInEasing))
-                            }
                         }
                     }
                     if (isPlayStore) {
@@ -194,7 +178,6 @@ fun HorizonHomeScreen(
                     delay(550L)
                     if (isLaunchingTransition) {
                         isLaunchingTransition = false
-                        launchingAppPackage = null
                         coroutineScope {
                             launch { launchZoomScale.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
                             launch { launchFadeAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
@@ -202,10 +185,8 @@ fun HorizonHomeScreen(
                     }
                 } catch (_: Throwable) {
                     isLaunchingTransition = false
-                    launchingAppPackage = null
                     launchZoomScale.snapTo(1f)
                     launchFadeAlpha.snapTo(1f)
-                    iconLaunchAlpha.snapTo(0f)
                 }
             }
         }
@@ -218,7 +199,6 @@ fun HorizonHomeScreen(
                 Lifecycle.Event.ON_STOP -> {
                     wasStoppedInBackground = true
                     isLaunchingTransition = false
-                    launchingAppPackage = null
                 }
                 Lifecycle.Event.ON_START -> {
                     if (wasStoppedInBackground) {
@@ -560,10 +540,8 @@ fun HorizonHomeScreen(
                     LaunchedEffect(resumeTransitionTick) {
                         if (resumeTransitionTick > 0) {
                             isLaunchingTransition = false
-                            launchingAppPackage = null
                             launchZoomScale.snapTo(1f)
                             launchFadeAlpha.snapTo(1f)
-                            iconLaunchAlpha.snapTo(0f)
                             returnZoomScale.snapTo(1.08f)
                             returnFadeAlpha.snapTo(0.20f)
                             coroutineScope {
@@ -668,6 +646,7 @@ fun HorizonHomeScreen(
 
                                 ConsoleCardRail(
                                     activeMenuId = state.activeMenu.id,
+                                    activeMenuIndex = state.menus.indexOfFirst { it.id == state.activeMenu.id }.coerceAtLeast(0),
                                     apps = state.shelfApps,
                                     focusedApp = state.focusedApp,
                                     focusedActionTile = focusedActionTile,
@@ -707,9 +686,18 @@ fun HorizonHomeScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                val activeMenuIdx = state.menus.indexOfFirst { it.id == state.activeMenu.id }.coerceAtLeast(0)
+                                val focusedSlotIdx = when (focusedActionTile) {
+                                    ShelfActionTile.ADD_APP -> state.shelfApps.size
+                                    ShelfActionTile.STORE -> state.shelfApps.size + 1
+                                    ShelfActionTile.LIBRARY -> state.shelfApps.size + 2
+                                    null -> state.shelfApps.indexOfFirst { it.packageName == state.focusedApp?.packageName }
+                                        .coerceAtLeast(0)
+                                }
                                 ConsoleHeroStage(
                                     focusedApp = state.focusedApp,
                                     focusedActionTile = focusedActionTile,
+                                    focusedOrderKey = activeMenuIdx * 1000 + focusedSlotIdx,
                                     totalShelfAppsCount = state.shelfApps.size,
                                     telemetry = state.telemetry,
                                     isCompactHeight = isCompactHeight,
@@ -902,37 +890,6 @@ fun HorizonHomeScreen(
                             )
                         }
                     }
-                    }
-
-                    val launchPkg = launchingAppPackage
-                    if (launchPkg != null && iconLaunchAlpha.value > 0.01f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    alpha = iconLaunchAlpha.value
-                                    scaleX = iconLaunchZoom.value
-                                    scaleY = iconLaunchZoom.value
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(116.dp)
-                                    .clip(RoundedCornerShape(28.dp))
-                                    .background(Color.White.copy(alpha = 0.14f))
-                                    .border(1.5.dp, Color.White.copy(alpha = 0.40f), RoundedCornerShape(28.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AppIconImage(
-                                    packageName = launchPkg,
-                                    contentDescription = "",
-                                    getCachedIcon = viewModel::getCachedIcon,
-                                    loadIcon = viewModel::loadIcon,
-                                    iconSize = 84.dp
-                                )
-                            }
-                        }
                     }
                 }
             }

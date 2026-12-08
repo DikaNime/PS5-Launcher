@@ -8,10 +8,13 @@ import android.graphics.Shader as AndroidShader
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -102,16 +105,20 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.withFrameNanos
 import com.example.R
 import com.example.model.InstalledApp
 import com.example.model.LaunchBoundsHolder
 import com.example.model.LaunchSourceBounds
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -151,24 +158,24 @@ class Ps5ShelfLockCoordinator(
         }
 
         return when {
-            abs(forwardDrag) >= peekPx * 0.55f -> {
-                if (abs(forwardVelocity) >= 2400f && forwardVelocity * forwardDrag > 0f) {
-                    val extra = if (abs(forwardVelocity) >= 3800f) 2 else 1
+            abs(forwardDrag) >= peekPx * 0.52f -> {
+                if (abs(forwardVelocity) >= 2200f && forwardVelocity * forwardDrag > 0f) {
+                    val extra = if (abs(forwardVelocity) >= 3600f) 2 else 1
                     val dir = if (forwardVelocity > 0f) 1 else -1
                     (visualClosestIdx + extra * dir).coerceIn(0, total - 1)
                 } else {
                     visualClosestIdx
                 }
             }
-            abs(forwardVelocity) >= 420f -> {
+            abs(forwardVelocity) >= 300f -> {
                 val step = if (forwardVelocity > 0f) {
-                    if (forwardVelocity >= 3200f) 2 else 1
+                    if (forwardVelocity >= 2900f) 2 else 1
                 } else {
-                    if (forwardVelocity <= -3200f) -2 else -1
+                    if (forwardVelocity <= -2900f) -2 else -1
                 }
                 (startIdx + step).coerceIn(0, total - 1)
             }
-            abs(forwardDrag) >= peekPx * 0.26f && forwardVelocity * forwardDrag >= -150f -> {
+            abs(forwardDrag) >= peekPx * 0.22f && forwardVelocity * forwardDrag >= -180f -> {
                 val step = if (forwardDrag > 0f) 1 else -1
                 (startIdx + step).coerceIn(0, total - 1)
             }
@@ -245,6 +252,7 @@ fun rememberPs5ShelfLockCoordinator(listState: LazyListState): Ps5ShelfLockCoord
 @Composable
 fun ConsoleCardRail(
     activeMenuId: String,
+    activeMenuIndex: Int = 0,
     apps: List<InstalledApp>,
     focusedApp: InstalledApp?,
     focusedActionTile: ShelfActionTile?,
@@ -443,9 +451,15 @@ fun ConsoleCardRail(
                 }
         }
 
-        // Coordinator: locks EVERY selected item (including leftmost index 0) at lockedContentStartPadding
+        // Coordinator: locks EVERY selected item (including leftmost index 0) cleanly with zero overshoot jump
         var lastMenuId by remember { mutableStateOf(activeMenuId) }
+        var lastMenuIndex by remember { mutableIntStateOf(activeMenuIndex) }
         val menuFadeAlpha = remember { Animatable(1f) }
+        val menuSlideOffsetPx = remember { Animatable(0f) }
+        val slideOffsetAmplitudePx = with(density) { 56.dp.toPx() }
+        val pendingMenuDir = if (activeMenuIndex >= lastMenuIndex) 1f else -1f
+        val awaitingMenuEnter = lastMenuId != activeMenuId
+
         LaunchedEffect(
             activeMenuId,
             targetScrollIndex,
@@ -455,7 +469,9 @@ fun ConsoleCardRail(
             lockCoordinator.isDragging
         ) {
             val menuChanged = lastMenuId != activeMenuId
+            val dir = if (activeMenuIndex >= lastMenuIndex) 1f else -1f
             lastMenuId = activeMenuId
+            lastMenuIndex = activeMenuIndex
 
             if (menuChanged) {
                 pendingUserSnap = false
@@ -466,13 +482,30 @@ fun ConsoleCardRail(
                 lockCoordinator.totalRawDragX = 0f
                 isProgrammaticSnap = true
                 try {
-                    menuFadeAlpha.snapTo(0.28f)
+                    menuFadeAlpha.snapTo(0.0f)
+                    menuSlideOffsetPx.snapTo(slideOffsetAmplitudePx * dir)
                     val safeTarget = targetScrollIndex.coerceAtLeast(0)
                     listState.scrollToItem(index = safeTarget, scrollOffset = 0)
-                    menuFadeAlpha.animateTo(1f, tween(durationMillis = 160, easing = FastOutSlowInEasing))
+                    coroutineScope {
+                        launch {
+                            menuSlideOffsetPx.animateTo(
+                                0f,
+                                tween(durationMillis = 320, easing = ShelfDecelerateEasing)
+                            )
+                        }
+                        launch {
+                            menuFadeAlpha.animateTo(
+                                1f,
+                                tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                            )
+                        }
+                    }
                 } finally {
                     if (menuFadeAlpha.value < 1f) {
                         menuFadeAlpha.snapTo(1f)
+                    }
+                    if (abs(menuSlideOffsetPx.value) > 0.1f) {
+                        menuSlideOffsetPx.snapTo(0f)
                     }
                     isProgrammaticSnap = false
                 }
@@ -494,7 +527,11 @@ fun ConsoleCardRail(
             pendingUserSnap = false
             isProgrammaticSnap = true
             try {
-                listState.animateScrollToItem(index = targetScrollIndex, scrollOffset = 0)
+                smoothLockScrollToIndex(
+                    listState = listState,
+                    targetIndex = targetScrollIndex,
+                    approxItemStepPx = leftPeekPx.toFloat()
+                )
             } finally {
                 isProgrammaticSnap = false
             }
@@ -514,7 +551,10 @@ fun ConsoleCardRail(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(railHeight)
-                .graphicsLayer { alpha = menuFadeAlpha.value }
+                .graphicsLayer {
+                    alpha = if (awaitingMenuEnter) 0f else menuFadeAlpha.value
+                    translationX = if (awaitingMenuEnter) slideOffsetAmplitudePx * pendingMenuDir else menuSlideOffsetPx.value
+                }
         ) {
             LazyRow(
                 state = listState,
@@ -699,18 +739,34 @@ private fun ConsoleAppTile(
     val rootView = LocalView.current
     val boundsHolder = remember(app.packageName) { LaunchBoundsHolder() }
     val (interactionSource, _) = rememberConsoleFocusInteraction()
-    val animatedSize = if (isFocused) focusedTileSize else unfocusedTileSize
-    val ringAlpha = when {
-        isFocused && isShelfActive -> 1f
-        isFocused -> 0.58f
-        else -> 0f
-    }
-    val highlightMix = if (isFocused) 1f else 0f
-    val contentFade = if (isFocused) 1f else 0.78f
+    val animatedSize by animateDpAsState(
+        targetValue = if (isFocused) focusedTileSize else unfocusedTileSize,
+        animationSpec = tween(durationMillis = 300, easing = ShelfDecelerateEasing),
+        label = "appTileSize"
+    )
+    val ringAlpha by animateFloatAsState(
+        targetValue = when {
+            isFocused && isShelfActive -> 1f
+            isFocused -> 0.58f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "appTileRing"
+    )
+    val highlightMix by animateFloatAsState(
+        targetValue = if (isFocused) 1f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = ShelfDecelerateEasing),
+        label = "appTileHighlight"
+    )
+    val contentFade by animateFloatAsState(
+        targetValue = if (isFocused) 1f else 0.78f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "appTileFade"
+    )
 
-    val outerRadius = if (isFocused) 18.dp else 13.dp
-    val innerRadius = if (isFocused) 15.dp else 13.dp
-    val ringGap = if (isFocused) 3.dp else 0.dp
+    val outerRadius = lerp(13.dp, 18.dp, highlightMix)
+    val innerRadius = lerp(13.dp, 15.dp, highlightMix)
+    val ringGap = lerp(0.dp, 3.dp, highlightMix)
 
     val topGlassAlpha = 0.07f + highlightMix * 0.11f
     val bottomGlassColor = Color(0xA60B0C10)
@@ -858,18 +914,35 @@ private fun ConsoleActionEndTile(
     val rootView = LocalView.current
     val boundsHolder = remember { LaunchBoundsHolder() }
     val (interactionSource, _) = rememberConsoleFocusInteraction()
-    val ownAnimatedSize = if (isFocused) focusedTileSize else unfocusedTileSize
+    val ownAnimatedSize by animateDpAsState(
+        targetValue = if (isFocused) focusedTileSize else unfocusedTileSize,
+        animationSpec = tween(durationMillis = 300, easing = ShelfDecelerateEasing),
+        label = "actionTileSize"
+    )
     val animatedSize = forcedAnimatedSize ?: ownAnimatedSize
-    val ringAlpha = when {
-        isFocused && isShelfActive -> 1f
-        isFocused -> 0.58f
-        else -> 0f
-    }
-    val contentFade = if (isFocused || highlighted) 1f else 0.78f
+    val ringAlpha by animateFloatAsState(
+        targetValue = when {
+            isFocused && isShelfActive -> 1f
+            isFocused -> 0.58f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "actionTileRing"
+    )
+    val highlightMix by animateFloatAsState(
+        targetValue = if (isFocused) 1f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = ShelfDecelerateEasing),
+        label = "actionTileHighlight"
+    )
+    val contentFade by animateFloatAsState(
+        targetValue = if (isFocused || highlighted) 1f else 0.78f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "actionTileFade"
+    )
 
-    val outerRadius = if (isFocused) 18.dp else 13.dp
-    val innerRadius = if (isFocused) 15.dp else 13.dp
-    val ringGap = if (isFocused) 3.dp else 0.dp
+    val outerRadius = lerp(13.dp, 18.dp, highlightMix)
+    val innerRadius = lerp(13.dp, 15.dp, highlightMix)
+    val ringGap = lerp(0.dp, 3.dp, highlightMix)
 
     val borderPainter = remember { Ps5BorderPainter() }
 
@@ -1152,6 +1225,85 @@ private fun DrawScope.drawPs5PerimeterBorder(
             val native = canvas.nativeCanvas
             native.drawRoundRect(painter.rectF, adjustedCorner, adjustedCorner, painter.haloPaint)
             native.drawRoundRect(painter.rectF, adjustedCorner, adjustedCorner, painter.corePaint)
+        }
+    }
+}
+
+private val ShelfDecelerateEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
+
+private suspend fun smoothLockScrollToIndex(
+    listState: LazyListState,
+    targetIndex: Int,
+    approxItemStepPx: Float
+) {
+    if (targetIndex < 0) return
+
+    val initialVisible = listState.layoutInfo.visibleItemsInfo
+    val startItem = initialVisible.firstOrNull { it.index == targetIndex }
+    var lockedStartOffset: Float? = startItem?.offset?.toFloat()
+    var lockedStartEased = 0f
+    val estimatedTotalOffset = when {
+        lockedStartOffset != null -> lockedStartOffset
+        initialVisible.isNotEmpty() -> {
+            val anchor = initialVisible.first()
+            anchor.offset.toFloat() + (targetIndex - anchor.index) * approxItemStepPx.coerceAtLeast(1f)
+        }
+        else -> {
+            listState.scrollToItem(index = targetIndex, scrollOffset = 0)
+            return
+        }
+    }
+
+    if (abs(estimatedTotalOffset) < 1f) {
+        if (startItem != null && startItem.offset != 0) {
+            listState.scroll { scrollBy(startItem.offset.toFloat()) }
+        }
+        return
+    }
+
+    val distanceRatio = (abs(estimatedTotalOffset) / approxItemStepPx.coerceAtLeast(1f)).coerceIn(0.25f, 3f)
+    val durationNanos = ((220f + 100f * distanceRatio.coerceAtMost(1.4f)) * 1_000_000f).toLong()
+    val startTimeNanos = withFrameNanos { it }
+    var lastEased = 0f
+
+    listState.scroll {
+        var finished = false
+        while (!finished) {
+            val now = withFrameNanos { it }
+            val rawFraction = ((now - startTimeNanos).toFloat() / durationNanos.toFloat()).coerceIn(0f, 1f)
+            val eased = ShelfDecelerateEasing.transform(rawFraction)
+            val currentItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+            if (currentItem != null) {
+                val baseOffset = lockedStartOffset ?: currentItem.offset.toFloat().also {
+                    lockedStartOffset = it
+                    lockedStartEased = lastEased
+                }
+                val denom = (1f - lockedStartEased).coerceAtLeast(0.001f)
+                val remainingProgress = ((eased - lockedStartEased) / denom).coerceIn(0f, 1f)
+                val desiredOffset = baseOffset * (1f - remainingProgress)
+                val delta = currentItem.offset.toFloat() - desiredOffset
+                if (abs(delta) > 0.25f) {
+                    scrollBy(delta)
+                }
+            } else {
+                val stepFraction = (eased - lastEased).coerceAtLeast(0f)
+                val stepPx = estimatedTotalOffset * stepFraction
+                if (abs(stepPx) > 0.25f) {
+                    scrollBy(stepPx)
+                }
+            }
+            lastEased = eased
+            if (rawFraction >= 1f) {
+                finished = true
+            }
+        }
+        val finalItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        if (finalItem != null) {
+            if (finalItem.offset != 0) {
+                scrollBy(finalItem.offset.toFloat())
+            }
+        } else {
+            listState.scrollToItem(index = targetIndex, scrollOffset = 0)
         }
     }
 }

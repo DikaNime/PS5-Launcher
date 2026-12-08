@@ -1,10 +1,13 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -60,15 +63,19 @@ import com.example.ui.theme.ConsoleObsidian
 import com.example.ui.theme.ConsoleTextPrimary
 import kotlin.math.roundToInt
 
-private sealed interface HeroTargetState {
-    data class AppTarget(val app: InstalledApp) : HeroTargetState
-    data class ActionTarget(val tile: ShelfActionTile) : HeroTargetState
-}
+private data class HeroTargetState(
+    val orderKey: Int,
+    val app: InstalledApp?,
+    val tile: ShelfActionTile?
+)
+
+private val HeroGlideEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
 
 @Composable
 fun ConsoleHeroStage(
     focusedApp: InstalledApp?,
     focusedActionTile: ShelfActionTile?,
+    focusedOrderKey: Int = 0,
     totalShelfAppsCount: Int,
     telemetry: SystemTelemetry,
     isCompactHeight: Boolean,
@@ -98,10 +105,22 @@ fun ConsoleHeroStage(
             else -> 168.dp
         }
 
-        val heroTarget: HeroTargetState = when {
-            focusedActionTile != null -> HeroTargetState.ActionTarget(focusedActionTile)
-            focusedApp != null -> HeroTargetState.AppTarget(focusedApp)
-            else -> HeroTargetState.ActionTarget(ShelfActionTile.ADD_APP)
+        val heroTarget = when {
+            focusedActionTile != null -> HeroTargetState(
+                orderKey = focusedOrderKey,
+                app = null,
+                tile = focusedActionTile
+            )
+            focusedApp != null -> HeroTargetState(
+                orderKey = focusedOrderKey,
+                app = focusedApp,
+                tile = null
+            )
+            else -> HeroTargetState(
+                orderKey = focusedOrderKey,
+                app = null,
+                tile = ShelfActionTile.ADD_APP
+            )
         }
 
         Box(
@@ -112,46 +131,53 @@ fun ConsoleHeroStage(
         ) {
             AnimatedContent(
                 targetState = heroTarget,
+                contentKey = { it.app?.packageName ?: "tile_${it.tile?.name}" },
                 transitionSpec = {
-                    fadeIn(tween(durationMillis = 160, easing = FastOutSlowInEasing)) togetherWith
-                        fadeOut(tween(durationMillis = 160, easing = FastOutSlowInEasing))
+                    val forward = targetState.orderKey >= initialState.orderKey
+                    val shiftDivisor = 10
+                    ((slideInHorizontally(
+                        animationSpec = tween(durationMillis = 260, easing = HeroGlideEasing),
+                        initialOffsetX = { fullWidth -> if (forward) fullWidth / shiftDivisor else -fullWidth / shiftDivisor }
+                    ) + fadeIn(tween(durationMillis = 220, easing = HeroGlideEasing))) togetherWith
+                        (slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 200, easing = HeroGlideEasing),
+                            targetOffsetX = { fullWidth -> if (forward) -fullWidth / shiftDivisor else fullWidth / shiftDivisor }
+                        ) + fadeOut(tween(durationMillis = 160, easing = HeroGlideEasing))))
+                        .using(SizeTransform(clip = false))
                 },
                 label = "heroContentTransition"
             ) { target ->
-                when (target) {
-                    is HeroTargetState.ActionTarget -> {
-                        val showDefaultLauncher = !telemetry.isDefaultLauncher
-                        HeroActionTilePanel(
-                            tile = target.tile,
-                            showDefaultLauncherHint = showDefaultLauncher,
-                            isCompactHeight = isCompactHeight,
-                            heroFocusRequester = heroFocusRequester,
-                            onActionClick = { bounds ->
-                                when (target.tile) {
-                                    ShelfActionTile.STORE -> onOpenPlayStore(bounds)
-                                    ShelfActionTile.ADD_APP -> onOpenAddToHome()
-                                    ShelfActionTile.LIBRARY -> onOpenLibrary()
-                                }
-                            },
-                            onSetDefaultLauncher = onSetDefaultLauncher
-                        )
-                    }
-
-                    is HeroTargetState.AppTarget -> {
-                        val app = target.app
-                        HeroPrimaryPanel(
-                            app = app,
-                            showDefaultLauncherHint = !telemetry.isDefaultLauncher,
-                            isCompactHeight = isCompactHeight,
-                            showInlineIcon = !isWide,
-                            heroFocusRequester = heroFocusRequester,
-                            getCachedIcon = getCachedIcon,
-                            loadIcon = loadIcon,
-                            onLaunchApp = { bounds -> onLaunchApp(app, bounds) },
-                            onOpenOptions = { onOpenOptions(app) },
-                            onSetDefaultLauncher = onSetDefaultLauncher
-                        )
-                    }
+                val targetTile = target.tile
+                val targetApp = target.app
+                if (targetTile != null) {
+                    val showDefaultLauncher = !telemetry.isDefaultLauncher
+                    HeroActionTilePanel(
+                        tile = targetTile,
+                        showDefaultLauncherHint = showDefaultLauncher,
+                        isCompactHeight = isCompactHeight,
+                        heroFocusRequester = heroFocusRequester,
+                        onActionClick = { bounds ->
+                            when (targetTile) {
+                                ShelfActionTile.STORE -> onOpenPlayStore(bounds)
+                                ShelfActionTile.ADD_APP -> onOpenAddToHome()
+                                ShelfActionTile.LIBRARY -> onOpenLibrary()
+                            }
+                        },
+                        onSetDefaultLauncher = onSetDefaultLauncher
+                    )
+                } else if (targetApp != null) {
+                    HeroPrimaryPanel(
+                        app = targetApp,
+                        showDefaultLauncherHint = !telemetry.isDefaultLauncher,
+                        isCompactHeight = isCompactHeight,
+                        showInlineIcon = !isWide,
+                        heroFocusRequester = heroFocusRequester,
+                        getCachedIcon = getCachedIcon,
+                        loadIcon = loadIcon,
+                        onLaunchApp = { bounds -> onLaunchApp(targetApp, bounds) },
+                        onOpenOptions = { onOpenOptions(targetApp) },
+                        onSetDefaultLauncher = onSetDefaultLauncher
+                    )
                 }
             }
         }
