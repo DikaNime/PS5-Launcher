@@ -50,7 +50,7 @@
     <string name="fullscreen_subtitle">Sembunyikan seluruh bilah status &amp; navigasi untuk tampilan penuh</string>
     <string name="sound_section_title">Audio &amp; Pengalaman Konsol</string>
     <string name="ps5_sound_title">Suara</string>
-    <string name="ps5_sound_subtitle">Efek suara navigasi dan peluncuran mengikuti volume media sistem</string>
+    <string name="ps5_sound_subtitle">Efek suara navigasi dan peluncuran mengikuti volume notifikasi sistem</string>
     <string name="custom_wallpaper_pick">Pilih Gambar dari Galeri</string>
     <string name="custom_wallpaper_change">Ganti Gambar Pribadi (Galeri)</string>
     <string name="custom_wallpaper_reset">Hapus Gambar</string>

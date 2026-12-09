@@ -112,6 +112,7 @@ fun HorizonHomeScreen(
 
     var editingMenu by remember { mutableStateOf<ConsoleMenu?>(null) }
     var focusedActionTile by remember { mutableStateOf<ShelfActionTile?>(null) }
+    var pendingMenuTargetId by remember { mutableStateOf<String?>(null) }
     var homeFocusZone by remember { mutableStateOf(HomeFocusZone.SHELF) }
     var shouldPlayHomeReveal by remember { mutableStateOf(false) }
     var suppressOverlayExit by remember { mutableStateOf(false) }
@@ -148,44 +149,48 @@ fun HorizonHomeScreen(
     val transitionScope = rememberCoroutineScope()
 
     val moveShelfLeft: (LauncherUiState.Ready) -> Unit = { ready ->
-        homeFocusZone = HomeFocusZone.SHELF
-        when (focusedActionTile) {
-            ShelfActionTile.LIBRARY -> {
-                focusedActionTile = ShelfActionTile.STORE
-                viewModel.playNavSound()
-            }
-            ShelfActionTile.STORE -> {
-                focusedActionTile = ShelfActionTile.ADD_APP
-                viewModel.playNavSound()
-            }
-            ShelfActionTile.ADD_APP -> {
-                if (ready.shelfApps.isNotEmpty()) {
-                    focusedActionTile = null
-                    viewModel.focusLastApp()
+        if (pendingMenuTargetId == null || ready.activeMenu.id == pendingMenuTargetId) {
+            homeFocusZone = HomeFocusZone.SHELF
+            when (focusedActionTile) {
+                ShelfActionTile.LIBRARY -> {
+                    focusedActionTile = ShelfActionTile.STORE
+                    viewModel.playNavSound()
                 }
-            }
-            null -> viewModel.focusPreviousApp()
-        }
-    }
-
-    val moveShelfRight: (LauncherUiState.Ready) -> Unit = { _ ->
-        homeFocusZone = HomeFocusZone.SHELF
-        when (focusedActionTile) {
-            null -> {
-                if (!viewModel.focusNextApp()) {
+                ShelfActionTile.STORE -> {
                     focusedActionTile = ShelfActionTile.ADD_APP
                     viewModel.playNavSound()
                 }
+                ShelfActionTile.ADD_APP -> {
+                    if (ready.shelfApps.isNotEmpty()) {
+                        focusedActionTile = null
+                        viewModel.focusLastApp()
+                    }
+                }
+                null -> viewModel.focusPreviousApp()
             }
-            ShelfActionTile.ADD_APP -> {
-                focusedActionTile = ShelfActionTile.STORE
-                viewModel.playNavSound()
+        }
+    }
+
+    val moveShelfRight: (LauncherUiState.Ready) -> Unit = { ready ->
+        if (pendingMenuTargetId == null || ready.activeMenu.id == pendingMenuTargetId) {
+            homeFocusZone = HomeFocusZone.SHELF
+            when (focusedActionTile) {
+                null -> {
+                    if (!viewModel.focusNextApp()) {
+                        focusedActionTile = ShelfActionTile.ADD_APP
+                        viewModel.playNavSound()
+                    }
+                }
+                ShelfActionTile.ADD_APP -> {
+                    focusedActionTile = ShelfActionTile.STORE
+                    viewModel.playNavSound()
+                }
+                ShelfActionTile.STORE -> {
+                    focusedActionTile = ShelfActionTile.LIBRARY
+                    viewModel.playNavSound()
+                }
+                ShelfActionTile.LIBRARY -> Unit
             }
-            ShelfActionTile.STORE -> {
-                focusedActionTile = ShelfActionTile.LIBRARY
-                viewModel.playNavSound()
-            }
-            ShelfActionTile.LIBRARY -> Unit
         }
     }
 
@@ -288,19 +293,13 @@ fun HorizonHomeScreen(
         }
     }
 
-    // Keep trailing action tile coherent when menu or shelf count changes
-    LaunchedEffect(readyState?.activeMenu?.id, readyState?.shelfApps?.size) {
-        if (readyState != null && readyState.shelfApps.isEmpty()) {
-            focusedActionTile = ShelfActionTile.ADD_APP
-        } else if (readyState != null && readyState.shelfApps.isNotEmpty() && focusedActionTile != null) {
-            focusedActionTile = null
+    // Keep trailing action tile coherent when menu or shelf emptiness changes
+    LaunchedEffect(readyState?.activeMenu?.id, readyState?.shelfApps?.isEmpty()) {
+        val ready = readyState ?: return@LaunchedEffect
+        if (pendingMenuTargetId == ready.activeMenu.id) {
+            pendingMenuTargetId = null
         }
-    }
-
-    LaunchedEffect(readyState?.shelfApps?.isEmpty(), focusedActionTile) {
-        if (readyState != null && readyState.shelfApps.isEmpty() && focusedActionTile == null) {
-            focusedActionTile = ShelfActionTile.ADD_APP
-        }
+        focusedActionTile = if (ready.shelfApps.isEmpty()) ShelfActionTile.ADD_APP else null
     }
 
     // As a real Android home launcher, Back on the root home screen stays on Home
@@ -585,10 +584,12 @@ fun HorizonHomeScreen(
                                     settingsFocusRequester = settingsFocusRequester,
                                     onSelectMenu = { menuId ->
                                         homeFocusZone = HomeFocusZone.SHELF
-                                        focusedActionTile = if (menuId == state.activeMenu.id && state.shelfApps.isEmpty()) {
-                                            ShelfActionTile.ADD_APP
+                                        if (menuId != state.activeMenu.id) {
+                                            pendingMenuTargetId = menuId
+                                        } else if (state.shelfApps.isEmpty()) {
+                                            focusedActionTile = ShelfActionTile.ADD_APP
                                         } else {
-                                            null
+                                            focusedActionTile = null
                                         }
                                         viewModel.selectMenu(menuId)
                                     },

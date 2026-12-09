@@ -115,11 +115,13 @@ import com.example.model.LaunchBoundsHolder
 import com.example.model.LaunchSourceBounds
 import com.example.ui.theme.ConsoleTextPrimary
 import com.example.ui.theme.ConsoleTextSecondary
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -452,14 +454,49 @@ fun ConsoleCardRail(
                 }
         }
 
-        // Coordinator: locks EVERY selected item (including leftmost index 0) cleanly with zero overshoot jump
-        var lastMenuId by remember { mutableStateOf(activeMenuId) }
-        var lastMenuIndex by remember { mutableIntStateOf(activeMenuIndex) }
+        // Coordinator: separate menu-switch fade/slide from shelf scroll lock so rapid left/right taps never interrupt page transitions
+        var lastTransitionMenuId by remember { mutableStateOf(activeMenuId) }
+        var lastTransitionMenuIndex by remember { mutableIntStateOf(activeMenuIndex) }
+        var settledMenuId by remember { mutableStateOf(activeMenuId) }
         val menuFadeAlpha = remember { Animatable(1f) }
         val menuSlideOffsetPx = remember { Animatable(0f) }
         val slideOffsetAmplitudePx = with(density) { 56.dp.toPx() }
-        val pendingMenuDir = if (activeMenuIndex >= lastMenuIndex) 1f else -1f
-        val awaitingMenuEnter = lastMenuId != activeMenuId
+        val pendingMenuDir = if (activeMenuIndex >= lastTransitionMenuIndex) 1f else -1f
+        val awaitingMenuEnter = lastTransitionMenuId != activeMenuId
+
+        LaunchedEffect(activeMenuId) {
+            if (lastTransitionMenuId == activeMenuId) return@LaunchedEffect
+            val dir = if (activeMenuIndex >= lastTransitionMenuIndex) 1f else -1f
+            lastTransitionMenuId = activeMenuId
+            lastTransitionMenuIndex = activeMenuIndex
+            try {
+                menuFadeAlpha.snapTo(0.0f)
+                menuSlideOffsetPx.snapTo(slideOffsetAmplitudePx * dir)
+                coroutineScope {
+                    launch {
+                        menuSlideOffsetPx.animateTo(
+                            0f,
+                            tween(durationMillis = 320, easing = ShelfDecelerateEasing)
+                        )
+                    }
+                    launch {
+                        menuFadeAlpha.animateTo(
+                            1f,
+                            tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                        )
+                    }
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    if (menuFadeAlpha.value < 1f) {
+                        menuFadeAlpha.snapTo(1f)
+                    }
+                    if (abs(menuSlideOffsetPx.value) > 0.1f) {
+                        menuSlideOffsetPx.snapTo(0f)
+                    }
+                }
+            }
+        }
 
         LaunchedEffect(
             activeMenuId,
@@ -469,12 +506,7 @@ fun ConsoleCardRail(
             lockCoordinator.snapRequestTick,
             lockCoordinator.isDragging
         ) {
-            val menuChanged = lastMenuId != activeMenuId
-            val dir = if (activeMenuIndex >= lastMenuIndex) 1f else -1f
-            lastMenuId = activeMenuId
-            lastMenuIndex = activeMenuIndex
-
-            if (menuChanged) {
+            if (settledMenuId != activeMenuId) {
                 pendingUserSnap = false
                 lockCoordinator.pendingLockTargetIndex = null
                 lockCoordinator.gestureActive = false
@@ -483,31 +515,12 @@ fun ConsoleCardRail(
                 lockCoordinator.totalRawDragX = 0f
                 isProgrammaticSnap = true
                 try {
-                    menuFadeAlpha.snapTo(0.0f)
-                    menuSlideOffsetPx.snapTo(slideOffsetAmplitudePx * dir)
-                    val safeTarget = targetScrollIndex.coerceAtLeast(0)
+                    val safeTarget = targetScrollIndex.coerceIn(0, apps.size + 2)
                     listState.scrollToItem(index = safeTarget, scrollOffset = 0)
-                    coroutineScope {
-                        launch {
-                            menuSlideOffsetPx.animateTo(
-                                0f,
-                                tween(durationMillis = 320, easing = ShelfDecelerateEasing)
-                            )
-                        }
-                        launch {
-                            menuFadeAlpha.animateTo(
-                                1f,
-                                tween(durationMillis = 260, easing = FastOutSlowInEasing)
-                            )
-                        }
-                    }
+                    withFrameNanos { }
+                    listState.scrollToItem(index = safeTarget, scrollOffset = 0)
+                    settledMenuId = activeMenuId
                 } finally {
-                    if (menuFadeAlpha.value < 1f) {
-                        menuFadeAlpha.snapTo(1f)
-                    }
-                    if (abs(menuSlideOffsetPx.value) > 0.1f) {
-                        menuSlideOffsetPx.snapTo(0f)
-                    }
                     isProgrammaticSnap = false
                 }
                 return@LaunchedEffect
@@ -531,7 +544,7 @@ fun ConsoleCardRail(
             try {
                 smoothLockScrollToIndex(
                     listState = listState,
-                    targetIndex = targetScrollIndex,
+                    targetIndex = targetScrollIndex.coerceIn(0, apps.size + 2),
                     approxItemStepPx = leftPeekPx.toFloat(),
                     fromSwipe = fromSwipe
                 )
@@ -681,7 +694,9 @@ fun ConsoleCardRail(
                     (maxWidthPx - fixedLabelStartPx - endReservePx).coerceAtLeast(60f).toDp()
                 }
                 val labelTopPx = with(density) { labelTopDp.roundToPx() }
-                val isShelfSettling = lockCoordinator.isDragging ||
+                val isShelfSettling = awaitingMenuEnter ||
+                    settledMenuId != activeMenuId ||
+                    lockCoordinator.isDragging ||
                     lockCoordinator.pendingLockTargetIndex != null ||
                     isProgrammaticSnap ||
                     listState.isScrollInProgress
@@ -1321,6 +1336,12 @@ private suspend fun smoothLockScrollToIndex(
         if (finalItem != null) {
             if (finalItem.offset != 0) {
                 scrollBy(finalItem.offset.toFloat())
+            }
+            // Wait one frame in case a neighbor tile resize finishes on the boundary frame
+            withFrameNanos { }
+            val settledItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+            if (settledItem != null && settledItem.offset != 0) {
+                scrollBy(settledItem.offset.toFloat())
             }
         } else {
             listState.scrollToItem(index = targetIndex, scrollOffset = 0)

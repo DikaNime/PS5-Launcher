@@ -242,6 +242,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun focusApp(packageName: String, forceSound: Boolean = false) {
+        val ready = uiState.value as? LauncherUiState.Ready
+        if (ready != null && ready.activeMenu.id != _activeMenuId.value) return
         if (forceSound || _focusedPackage.value != packageName) {
             soundEngine.playNavTick()
             _focusedPackage.value = packageName
@@ -250,6 +252,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun focusFirstApp() {
         val ready = uiState.value as? LauncherUiState.Ready ?: return
+        if (ready.activeMenu.id != _activeMenuId.value) return
         val target = ready.shelfApps.firstOrNull()?.packageName
         if (_focusedPackage.value != target) {
             soundEngine.playNavTick()
@@ -259,6 +262,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun focusLastApp() {
         val ready = uiState.value as? LauncherUiState.Ready ?: return
+        if (ready.activeMenu.id != _activeMenuId.value) return
         val target = ready.shelfApps.lastOrNull()?.packageName
         if (_focusedPackage.value != target) {
             soundEngine.playNavTick()
@@ -268,6 +272,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun focusNextApp(): Boolean {
         val ready = uiState.value as? LauncherUiState.Ready ?: return false
+        if (ready.activeMenu.id != _activeMenuId.value) return false
         val apps = ready.shelfApps
         if (apps.isEmpty()) return false
         val currentIdx = apps.indexOfFirst { it.packageName == ready.focusedApp?.packageName }
@@ -286,6 +291,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun focusPreviousApp(): Boolean {
         val ready = uiState.value as? LauncherUiState.Ready ?: return false
+        if (ready.activeMenu.id != _activeMenuId.value) return false
         val apps = ready.shelfApps
         if (apps.isEmpty()) return false
         val currentIdx = apps.indexOfFirst { it.packageName == ready.focusedApp?.packageName }
