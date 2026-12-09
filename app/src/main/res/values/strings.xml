@@ -61,7 +61,7 @@
     <string name="donation_dialog_desc">Saya tidak memaksa kamu untuk dukung saya, Mau lanjut?</string>
     <string name="donation_cancel_button">Tidak jadi</string>
     <string name="donation_continue_button">Ya Lanjut</string>
-    <string name="setup_step1_title">Selamat datang! PS5 Launcher siap digunakan</string>
+    <string name="setup_step1_title">Selamat Datang!</string>
     <string name="setup_step1_subtitle">Nikmati pengalaman konsol modern yang halus, bersih, dan mendukung kontroler.</string>
     <string name="setup_next_button">Next</string>
     <string name="setup_step2_title">Jadikan launcher ini sebagai default?</string>
@@ -95,4 +95,6 @@
     <string name="empty_library_remaining">Semua aplikasi sudah ada di halaman ini</string>
     <string name="app_version_title">Versi Aplikasi</string>
     <string name="app_version_format">v%1$s (Build %2$d)</string>
+    <string name="cd_select_previous_app">Pilih aplikasi sebelumnya</string>
+    <string name="cd_select_next_app">Pilih aplikasi berikutnya</string>
 </resources>

@@ -10,15 +10,12 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Box
@@ -65,11 +62,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,9 +86,9 @@ import com.example.ui.components.ConsoleHeroStage
 import com.example.ui.components.ConsoleTopBar
 import com.example.ui.components.HomeFocusZone
 import com.example.ui.components.ShelfActionTile
+import com.example.ui.components.ShelfDirectionControls
 import com.example.ui.components.rememberIsControllerConnected
 import com.example.ui.components.rememberPs5ShelfLockCoordinator
-import com.example.ui.overlays.AddManualMenuDialog
 import com.example.ui.overlays.AddToHomeOverlay
 import com.example.ui.overlays.AppOptionsSheet
 import com.example.ui.overlays.ConsoleLibraryOverlay
@@ -116,7 +110,6 @@ fun HorizonHomeScreen(
     val activeOverlay by viewModel.activeOverlay.collectAsStateWithLifecycle()
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
 
-    var showAddMenuDialog by remember { mutableStateOf(false) }
     var editingMenu by remember { mutableStateOf<ConsoleMenu?>(null) }
     var focusedActionTile by remember { mutableStateOf<ShelfActionTile?>(null) }
     var homeFocusZone by remember { mutableStateOf(HomeFocusZone.SHELF) }
@@ -153,6 +146,48 @@ fun HorizonHomeScreen(
     val launchZoomScale = remember { Animatable(1f) }
     val launchFadeAlpha = remember { Animatable(1f) }
     val transitionScope = rememberCoroutineScope()
+
+    val moveShelfLeft: (LauncherUiState.Ready) -> Unit = { ready ->
+        homeFocusZone = HomeFocusZone.SHELF
+        when (focusedActionTile) {
+            ShelfActionTile.LIBRARY -> {
+                focusedActionTile = ShelfActionTile.STORE
+                viewModel.playNavSound()
+            }
+            ShelfActionTile.STORE -> {
+                focusedActionTile = ShelfActionTile.ADD_APP
+                viewModel.playNavSound()
+            }
+            ShelfActionTile.ADD_APP -> {
+                if (ready.shelfApps.isNotEmpty()) {
+                    focusedActionTile = null
+                    viewModel.focusLastApp()
+                }
+            }
+            null -> viewModel.focusPreviousApp()
+        }
+    }
+
+    val moveShelfRight: (LauncherUiState.Ready) -> Unit = { _ ->
+        homeFocusZone = HomeFocusZone.SHELF
+        when (focusedActionTile) {
+            null -> {
+                if (!viewModel.focusNextApp()) {
+                    focusedActionTile = ShelfActionTile.ADD_APP
+                    viewModel.playNavSound()
+                }
+            }
+            ShelfActionTile.ADD_APP -> {
+                focusedActionTile = ShelfActionTile.STORE
+                viewModel.playNavSound()
+            }
+            ShelfActionTile.STORE -> {
+                focusedActionTile = ShelfActionTile.LIBRARY
+                viewModel.playNavSound()
+            }
+            ShelfActionTile.LIBRARY -> Unit
+        }
+    }
 
     val triggerLaunchWithZoom: (InstalledApp?, LaunchSourceBounds?, Boolean) -> Unit = { app, bounds, isPlayStore ->
         if (!isLaunchingTransition) {
@@ -243,11 +278,11 @@ fun HorizonHomeScreen(
 
     // Reset focus cleanly to the PS5 Shelf when overlays or dialogs close
     val readyState = uiState as? LauncherUiState.Ready
-    LaunchedEffect(activeOverlay, showAddMenuDialog, editingMenu) {
+    LaunchedEffect(activeOverlay, editingMenu) {
         if (activeOverlay !is LauncherOverlay.None) {
             suppressOverlayExit = false
         }
-        if (activeOverlay is LauncherOverlay.None && !showAddMenuDialog && editingMenu == null) {
+        if (activeOverlay is LauncherOverlay.None && editingMenu == null) {
             homeFocusZone = HomeFocusZone.SHELF
             focusManager.clearFocus(force = true)
         }
@@ -272,7 +307,6 @@ fun HorizonHomeScreen(
     BackHandler(
         enabled = readyState?.hasCompletedSetup == true &&
             activeOverlay is LauncherOverlay.None &&
-            !showAddMenuDialog &&
             editingMenu == null
     ) {
         homeFocusZone = HomeFocusZone.SHELF
@@ -302,9 +336,8 @@ fun HorizonHomeScreen(
                     return@onPreviewKeyEvent false
                 }
 
-                if (showAddMenuDialog || editingMenu != null) {
+                if (editingMenu != null) {
                     if (keyEvent.key == Key.ButtonB) {
-                        showAddMenuDialog = false
                         editingMenu = null
                         return@onPreviewKeyEvent true
                     }
@@ -367,43 +400,11 @@ fun HorizonHomeScreen(
                     HomeFocusZone.SHELF -> {
                         when (keyEvent.key) {
                             Key.DirectionLeft -> {
-                                when (focusedActionTile) {
-                                    ShelfActionTile.LIBRARY -> {
-                                        focusedActionTile = ShelfActionTile.STORE
-                                        viewModel.playNavSound()
-                                    }
-                                    ShelfActionTile.STORE -> {
-                                        focusedActionTile = ShelfActionTile.ADD_APP
-                                        viewModel.playNavSound()
-                                    }
-                                    ShelfActionTile.ADD_APP -> {
-                                        if (currentReady.shelfApps.isNotEmpty()) {
-                                            focusedActionTile = null
-                                            viewModel.focusLastApp()
-                                        }
-                                    }
-                                    null -> viewModel.focusPreviousApp()
-                                }
+                                moveShelfLeft(currentReady)
                                 true
                             }
                             Key.DirectionRight -> {
-                                when (focusedActionTile) {
-                                    null -> {
-                                        if (!viewModel.focusNextApp()) {
-                                            focusedActionTile = ShelfActionTile.ADD_APP
-                                            viewModel.playNavSound()
-                                        }
-                                    }
-                                    ShelfActionTile.ADD_APP -> {
-                                        focusedActionTile = ShelfActionTile.STORE
-                                        viewModel.playNavSound()
-                                    }
-                                    ShelfActionTile.STORE -> {
-                                        focusedActionTile = ShelfActionTile.LIBRARY
-                                        viewModel.playNavSound()
-                                    }
-                                    ShelfActionTile.LIBRARY -> Unit
-                                }
+                                moveShelfRight(currentReady)
                                 true
                             }
                             Key.ButtonA, Key.Enter, Key.NumPadEnter, Key.DirectionCenter -> {
@@ -557,10 +558,7 @@ fun HorizonHomeScreen(
 
                     val shelfListState = remember(state.activeMenu.id) { LazyListState() }
                     val shelfLockCoordinator = rememberPs5ShelfLockCoordinator(shelfListState)
-                    val externalShelfInteractionSource = remember { MutableInteractionSource() }
-                    val layoutDirection = LocalLayoutDirection.current
 
-                    // Main PS5 Dashboard Stage — swipe horizontally anywhere to glide shelf, or double-tap to open selected app
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -569,41 +567,6 @@ fun HorizonHomeScreen(
                                 val combinedScale = launchZoomScale.value * returnZoomScale.value
                                 scaleX = combinedScale
                                 scaleY = combinedScale
-                            }
-                            .nestedScroll(shelfLockCoordinator.nestedScrollConnection)
-                            .scrollable(
-                                state = shelfListState,
-                                orientation = Orientation.Horizontal,
-                                enabled = activeOverlay is LauncherOverlay.None && !showAddMenuDialog && editingMenu == null,
-                                reverseDirection = ScrollableDefaults.reverseDirection(
-                                    layoutDirection = layoutDirection,
-                                    orientation = Orientation.Horizontal,
-                                    reverseScrolling = false
-                                ),
-                                flingBehavior = shelfLockCoordinator.flingBehavior,
-                                interactionSource = externalShelfInteractionSource
-                            )
-                            .pointerInput(activeOverlay, showAddMenuDialog, editingMenu, state.focusedApp?.packageName, focusedActionTile) {
-                                if (activeOverlay !is LauncherOverlay.None || showAddMenuDialog || editingMenu != null) {
-                                    return@pointerInput
-                                }
-                                detectTapGestures(
-                                    onDoubleTap = {
-                                        when (focusedActionTile) {
-                                            ShelfActionTile.ADD_APP -> viewModel.openOverlay(LauncherOverlay.AddToMenu)
-                                            ShelfActionTile.STORE -> triggerLaunchWithZoom(null, null, true)
-                                            ShelfActionTile.LIBRARY -> viewModel.openOverlay(LauncherOverlay.Library())
-                                            null -> {
-                                                val targetApp = state.focusedApp
-                                                if (targetApp != null) {
-                                                    triggerLaunchWithZoom(targetApp, focusedAppBoundsHolder.bounds, false)
-                                                } else {
-                                                    viewModel.openOverlay(LauncherOverlay.AddToMenu)
-                                                }
-                                            }
-                                        }
-                                    }
-                                )
                             }
                     ) {
                         Column(
@@ -633,9 +596,8 @@ fun HorizonHomeScreen(
                                         viewModel.playConfirmSound()
                                         editingMenu = it
                                     },
-                                    onAddManualMenu = {
-                                        viewModel.playConfirmSound()
-                                        showAddMenuDialog = true
+                                    onOpenSearch = {
+                                        viewModel.openOverlay(LauncherOverlay.Library(startWithSearch = true))
                                     },
                                     onOpenSettings = { viewModel.openOverlay(LauncherOverlay.Settings) }
                                 )
@@ -677,8 +639,7 @@ fun HorizonHomeScreen(
                                     onOpenLibrary = { viewModel.openOverlay(LauncherOverlay.Library()) },
                                     onFocusedAppBoundsChanged = { bounds -> focusedAppBoundsHolder.bounds = bounds },
                                     listState = shelfListState,
-                                    lockCoordinator = shelfLockCoordinator,
-                                    externalScrollInteractionSource = externalShelfInteractionSource
+                                    lockCoordinator = shelfLockCoordinator
                                 )
                             }
 
@@ -687,13 +648,36 @@ fun HorizonHomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 val activeMenuIdx = state.menus.indexOfFirst { it.id == state.activeMenu.id }.coerceAtLeast(0)
+                                val focusedAppIdx = state.shelfApps.indexOfFirst { it.packageName == state.focusedApp?.packageName }
                                 val focusedSlotIdx = when (focusedActionTile) {
                                     ShelfActionTile.ADD_APP -> state.shelfApps.size
                                     ShelfActionTile.STORE -> state.shelfApps.size + 1
                                     ShelfActionTile.LIBRARY -> state.shelfApps.size + 2
-                                    null -> state.shelfApps.indexOfFirst { it.packageName == state.focusedApp?.packageName }
-                                        .coerceAtLeast(0)
+                                    null -> focusedAppIdx.coerceAtLeast(0)
                                 }
+                                val canMoveLeft = when (focusedActionTile) {
+                                    null -> focusedAppIdx > 0
+                                    ShelfActionTile.ADD_APP -> state.shelfApps.isNotEmpty()
+                                    ShelfActionTile.STORE, ShelfActionTile.LIBRARY -> true
+                                }
+                                val canMoveRight = focusedActionTile != ShelfActionTile.LIBRARY
+
+                                AnimatedVisibility(
+                                    visible = !isControllerConnected,
+                                    enter = fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                                        expandVertically(tween(240, easing = FastOutSlowInEasing)),
+                                    exit = fadeOut(tween(200, easing = FastOutSlowInEasing)) +
+                                        shrinkVertically(tween(200, easing = FastOutSlowInEasing))
+                                ) {
+                                    ShelfDirectionControls(
+                                        canMoveLeft = canMoveLeft,
+                                        canMoveRight = canMoveRight,
+                                        isCompactHeight = isCompactHeight,
+                                        onMoveLeft = { moveShelfLeft(state) },
+                                        onMoveRight = { moveShelfRight(state) }
+                                    )
+                                }
+
                                 ConsoleHeroStage(
                                     focusedApp = state.focusedApp,
                                     focusedActionTile = focusedActionTile,
@@ -754,19 +738,7 @@ fun HorizonHomeScreen(
                                 scaleY = launchZoomScale.value
                             }
                     ) {
-                        // Fade in / out dialogs for creating & managing manual top menus
-                        AnimatedVisibility(
-                            visible = showAddMenuDialog,
-                        enter = fadeIn(tween(420, easing = FastOutSlowInEasing)),
-                        exit = fadeOut(tween(380, easing = FastOutSlowInEasing))
-                    ) {
-                        AddManualMenuDialog(
-                            onConfirm = viewModel::addCustomMenu,
-                            onDismiss = { showAddMenuDialog = false }
-                        )
-                    }
-
-                    var lastMenuToEdit by remember { mutableStateOf<ConsoleMenu?>(null) }
+                        var lastMenuToEdit by remember { mutableStateOf<ConsoleMenu?>(null) }
                     if (editingMenu != null) {
                         lastMenuToEdit = editingMenu
                     }
@@ -815,11 +787,12 @@ fun HorizonHomeScreen(
                         val activeShelfPackages = remember(state.shelfApps) {
                             state.shelfApps.mapTo(HashSet()) { it.packageName }
                         }
+                        val openWithSearch = libraryOverlay?.startWithSearch ?: lastLibraryStartWithSearch
                         ConsoleLibraryOverlay(
                             allApps = state.allApps,
-                            excludedPackages = activeShelfPackages,
+                            excludedPackages = if (openWithSearch) emptySet() else activeShelfPackages,
                             searchQuery = librarySearchQuery,
-                            startWithSearch = libraryOverlay?.startWithSearch ?: lastLibraryStartWithSearch,
+                            startWithSearch = openWithSearch,
                             getCachedIcon = viewModel::getCachedIcon,
                             loadIcon = viewModel::loadIcon,
                             onSearchQueryChange = viewModel::updateLibrarySearchQuery,

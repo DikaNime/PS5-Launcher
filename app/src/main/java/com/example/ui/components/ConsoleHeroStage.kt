@@ -69,7 +69,7 @@ private data class HeroTargetState(
     val tile: ShelfActionTile?
 )
 
-private val HeroGlideEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
+private val HeroGlideEasing = CubicBezierEasing(0.24f, 0.06f, 0.18f, 1.0f)
 
 @Composable
 fun ConsoleHeroStage(
@@ -99,10 +99,10 @@ fun ConsoleHeroStage(
     ) {
         val isWide = maxWidth >= 560.dp
         val heroStageHeight = when {
-            isWide && isCompactHeight -> 112.dp
-            isWide -> 148.dp
-            isCompactHeight -> 132.dp
-            else -> 168.dp
+            isWide && isCompactHeight -> 86.dp
+            isWide -> 144.dp
+            isCompactHeight -> if (!telemetry.isDefaultLauncher) 138.dp else 102.dp
+            else -> if (!telemetry.isDefaultLauncher) 156.dp else 136.dp
         }
 
         val heroTarget = when {
@@ -127,7 +127,7 @@ fun ConsoleHeroStage(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(heroStageHeight),
-            contentAlignment = Alignment.BottomStart
+            contentAlignment = Alignment.TopStart
         ) {
             AnimatedContent(
                 targetState = heroTarget,

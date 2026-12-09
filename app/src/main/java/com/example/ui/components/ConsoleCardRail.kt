@@ -90,6 +90,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -517,6 +518,7 @@ fun ConsoleCardRail(
             }
 
             val pendingTarget = lockCoordinator.pendingLockTargetIndex
+            val fromSwipe = pendingTarget != null
             if (pendingTarget != null) {
                 if (targetScrollIndex != pendingTarget) {
                     return@LaunchedEffect
@@ -530,7 +532,8 @@ fun ConsoleCardRail(
                 smoothLockScrollToIndex(
                     listState = listState,
                     targetIndex = targetScrollIndex,
-                    approxItemStepPx = leftPeekPx.toFloat()
+                    approxItemStepPx = leftPeekPx.toFloat(),
+                    fromSwipe = fromSwipe
                 )
             } finally {
                 isProgrammaticSnap = false
@@ -541,7 +544,7 @@ fun ConsoleCardRail(
         val isAddFocused = effectiveActionTile == ShelfActionTile.ADD_APP
         val isLibFocused = effectiveActionTile == ShelfActionTile.LIBRARY
 
-        val labelTopDp = shelfVerticalPad + unfocusedTileSize + 3.dp
+        val labelTopDp = shelfVerticalPad + unfocusedTileSize + 6.dp
         val labelHeightDp = 26.dp
         val railHeight = maxOf(
             focusedTileSize + shelfVerticalPad * 2,
@@ -551,6 +554,7 @@ fun ConsoleCardRail(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(railHeight)
+                .nestedScroll(lockCoordinator.nestedScrollConnection)
                 .graphicsLayer {
                     alpha = if (awaitingMenuEnter) 0f else menuFadeAlpha.value
                     translationX = if (awaitingMenuEnter) slideOffsetAmplitudePx * pendingMenuDir else menuSlideOffsetPx.value
@@ -677,7 +681,11 @@ fun ConsoleCardRail(
                     (maxWidthPx - fixedLabelStartPx - endReservePx).coerceAtLeast(60f).toDp()
                 }
                 val labelTopPx = with(density) { labelTopDp.roundToPx() }
-                val visibleLabel = if (lockCoordinator.isDragging || lockCoordinator.pendingLockTargetIndex != null) {
+                val isShelfSettling = lockCoordinator.isDragging ||
+                    lockCoordinator.pendingLockTargetIndex != null ||
+                    isProgrammaticSnap ||
+                    listState.isScrollInProgress
+                val visibleLabel = if (isShelfSettling) {
                     null
                 } else {
                     selectedLabel
@@ -693,8 +701,9 @@ fun ConsoleCardRail(
                     AnimatedContent(
                         targetState = visibleLabel,
                         transitionSpec = {
+                            val fadeOutDuration = if (targetState == null) 50 else 100
                             (fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
-                                fadeOut(tween(140, easing = FastOutSlowInEasing)))
+                                fadeOut(tween(fadeOutDuration, easing = FastOutSlowInEasing)))
                                 .using(SizeTransform(clip = false))
                         },
                         contentAlignment = Alignment.CenterStart,
@@ -741,7 +750,7 @@ private fun ConsoleAppTile(
     val (interactionSource, _) = rememberConsoleFocusInteraction()
     val animatedSize by animateDpAsState(
         targetValue = if (isFocused) focusedTileSize else unfocusedTileSize,
-        animationSpec = tween(durationMillis = 300, easing = ShelfDecelerateEasing),
+        animationSpec = tween(durationMillis = 320, easing = ShelfTapGlideEasing),
         label = "appTileSize"
     )
     val ringAlpha by animateFloatAsState(
@@ -750,17 +759,17 @@ private fun ConsoleAppTile(
             isFocused -> 0.58f
             else -> 0f
         },
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "appTileRing"
     )
     val highlightMix by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,
-        animationSpec = tween(durationMillis = 280, easing = ShelfDecelerateEasing),
+        animationSpec = tween(durationMillis = 300, easing = ShelfTapGlideEasing),
         label = "appTileHighlight"
     )
     val contentFade by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0.78f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "appTileFade"
     )
 
@@ -916,7 +925,7 @@ private fun ConsoleActionEndTile(
     val (interactionSource, _) = rememberConsoleFocusInteraction()
     val ownAnimatedSize by animateDpAsState(
         targetValue = if (isFocused) focusedTileSize else unfocusedTileSize,
-        animationSpec = tween(durationMillis = 300, easing = ShelfDecelerateEasing),
+        animationSpec = tween(durationMillis = 320, easing = ShelfTapGlideEasing),
         label = "actionTileSize"
     )
     val animatedSize = forcedAnimatedSize ?: ownAnimatedSize
@@ -926,17 +935,17 @@ private fun ConsoleActionEndTile(
             isFocused -> 0.58f
             else -> 0f
         },
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "actionTileRing"
     )
     val highlightMix by animateFloatAsState(
         targetValue = if (isFocused) 1f else 0f,
-        animationSpec = tween(durationMillis = 280, easing = ShelfDecelerateEasing),
+        animationSpec = tween(durationMillis = 300, easing = ShelfTapGlideEasing),
         label = "actionTileHighlight"
     )
     val contentFade by animateFloatAsState(
         targetValue = if (isFocused || highlighted) 1f else 0.78f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "actionTileFade"
     )
 
@@ -1229,12 +1238,14 @@ private fun DrawScope.drawPs5PerimeterBorder(
     }
 }
 
-private val ShelfDecelerateEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
+private val ShelfDecelerateEasing = CubicBezierEasing(0.18f, 0.88f, 0.25f, 1.0f)
+private val ShelfTapGlideEasing = CubicBezierEasing(0.24f, 0.06f, 0.18f, 1.0f)
 
 private suspend fun smoothLockScrollToIndex(
     listState: LazyListState,
     targetIndex: Int,
-    approxItemStepPx: Float
+    approxItemStepPx: Float,
+    fromSwipe: Boolean = false
 ) {
     if (targetIndex < 0) return
 
@@ -1261,17 +1272,26 @@ private suspend fun smoothLockScrollToIndex(
         return
     }
 
+    val easing = if (fromSwipe) ShelfDecelerateEasing else ShelfTapGlideEasing
     val distanceRatio = (abs(estimatedTotalOffset) / approxItemStepPx.coerceAtLeast(1f)).coerceIn(0.25f, 3f)
-    val durationNanos = ((220f + 100f * distanceRatio.coerceAtMost(1.4f)) * 1_000_000f).toLong()
-    val startTimeNanos = withFrameNanos { it }
-    var lastEased = 0f
+    val durationNanos = if (fromSwipe) {
+        ((300f + 70f * distanceRatio.coerceAtMost(1.4f)) * 1_000_000f).toLong()
+    } else {
+        ((320f + 70f * distanceRatio.coerceAtMost(1.4f)) * 1_000_000f).toLong()
+    }
 
     listState.scroll {
+        var startTimeNanos = 0L
+        var lastEased = 0f
         var finished = false
         while (!finished) {
             val now = withFrameNanos { it }
+            if (startTimeNanos == 0L) {
+                // Seed 16ms elapsed on first callback so scroll starts cleanly alongside tile resize
+                startTimeNanos = now - 16_000_000L
+            }
             val rawFraction = ((now - startTimeNanos).toFloat() / durationNanos.toFloat()).coerceIn(0f, 1f)
-            val eased = ShelfDecelerateEasing.transform(rawFraction)
+            val eased = easing.transform(rawFraction)
             val currentItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
             if (currentItem != null) {
                 val baseOffset = lockedStartOffset ?: currentItem.offset.toFloat().also {
